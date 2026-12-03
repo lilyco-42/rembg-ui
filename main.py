@@ -10,6 +10,7 @@ import threading
 import time
 import webbrowser
 from typing import Optional  # 明确类型声明，让编辑器和静态检查彻底闭嘴
+from contextlib import asynccontextmanager
 
 from sponsor import sponsor_router, set_config, SponsorConfig, SponsorMethod, TutorialLink
 
@@ -45,23 +46,28 @@ def open_path(path: str):
 # 💡 强力注入国内 Hugging Face 镜像站，彻底解决大陆网络无法下载新模型的问题
 os.environ["HF_ENDPOINT"] = "https://hf-mirror.com"
 os.environ["ORT_LOGGING_LEVEL"] = "3"
-os.environ["ORT_CUDA_DEVICE_ID"] = "0"
 
 import numpy as np
 import uvicorn
 
-from gpu_providers import detect_providers, ensure_cuda_ldpath
+from gpu_providers import CPU_EP, GpuUnavailableError, detect_providers, ensure_cuda_ldpath
 
 # 在 import onnxruntime（detect_providers 内部惰性导入）之前，确保 nvidia 运行库目录
 # 已进入 LD_LIBRARY_PATH；否则 cuDNN 9 的循环依赖会让 CUDA Provider 加载失败、回退 CPU。
 # AMD ROCm / MIGraphX 变体没有 nvidia 目录，此调用直接返回、不会重启进程。
 ensure_cuda_ldpath()
-PROVIDERS = detect_providers()
+try:
+    PROVIDERS = detect_providers()
+except GpuUnavailableError as exc:
+    print(f"[GPU] {exc}", flush=True)
+    sys.exit(2)
 _first_provider = PROVIDERS[0]
 print(
     "[GPU] Provider: "
-    + (_first_provider[0] if isinstance(_first_provider, (tuple, list)) else _first_provider)
+    + (_first_provider[0] if isinstance(_first_provider, (tuple, list)) else _first_provider),
+    flush=True,
 )
+print(f"[GPU] Providers: {PROVIDERS}", flush=True)
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, FileResponse
 from PIL import Image
@@ -74,7 +80,24 @@ from commerce import LicenseError, public_plan_catalog, resolve_entitlement
 from license_config import OFFLINE_LICENSE_KEY_ID, OFFLINE_LICENSE_PUBLIC_KEY
 from usage import UsageError, UsageLimitError, release_usage, reserve_usage, usage_snapshot
 
-app = FastAPI()
+@asynccontextmanager
+async def lifespan(_app):
+    """Uvicorn 生命周期钩子（替代已弃用的 @app.on_event）。"""
+    server_ready.set()
+    print(f"[Server] 本机访问: http://127.0.0.1:{SERVER_PORT}", flush=True)
+    if SERVER_HOST in ("0.0.0.0", ""):
+        lan_ips = get_lan_ips()
+        if lan_ips:
+            for ip in lan_ips:
+                print(f"[Server] 手机/局域网访问: http://{ip}:{SERVER_PORT}  （同一 WiFi 扫码即可）", flush=True)
+        else:
+            print("[Server] 未检测到局域网 IP，无法从手机访问", flush=True)
+    else:
+        print("[Server] 仅本机可访问。如需手机/局域网访问：uv run python main.py --lan  或  REMBG_HOST=0.0.0.0 uv run python main.py", flush=True)
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
 app.include_router(sponsor_router)
 
 
@@ -263,21 +286,7 @@ def get_lan_ips() -> list:
 SERVER_PORT = find_available_port()
 # 监听地址：默认仅本机回环；移动端/局域网场景可用 REMBG_HOST=0.0.0.0（或 --lan）放开
 SERVER_HOST = os.environ.get("REMBG_HOST", "127.0.0.1")
-
-
-@app.on_event("startup")
-async def on_startup():
-    server_ready.set()
-    print(f"[Server] 本机访问: http://127.0.0.1:{SERVER_PORT}", flush=True)
-    if SERVER_HOST in ("0.0.0.0", ""):
-        lan_ips = get_lan_ips()
-        if lan_ips:
-            for ip in lan_ips:
-                print(f"[Server] 手机/局域网访问: http://{ip}:{SERVER_PORT}  （同一 WiFi 扫码即可）", flush=True)
-        else:
-            print("[Server] 未检测到局域网 IP，无法从手机访问", flush=True)
-    else:
-        print("[Server] 仅本机可访问。如需手机/局域网访问：uv run python main.py --lan  或  REMBG_HOST=0.0.0.0 uv run python main.py", flush=True)
+REQUIRE_GPU = os.environ.get("REMBG_REQUIRE_GPU") == "1"
 
 
 # 安全中间件：校验 Host/Origin 必须是回环或私网地址，且所有写操作需携带
@@ -297,18 +306,60 @@ sam_temp_path: Optional[str] = None
 sam_last_result: Optional[dict] = None
 cloth_processor: Optional[ClothSegProcessor] = None
 
+def _assert_model_session_on_gpu(model_name: str, session) -> None:
+    """打印模型会话实际注册的 EP；GPU 优先严格模式拒绝只有 CPU 的会话。
+
+    ORT 在 GPU EP 初始化失败时可能仍返回 InferenceSession，但 get_providers()
+    只有 CPUExecutionProvider。启动探测已校验一次，模型加载后再校验一次，
+    避免大型模型加载时悄悄退回 CPU 还被日志标成 GPU。
+    """
+    inner = getattr(session, "inner_session", None)
+    try:
+        names = list(inner.get_providers()) if inner is not None else []
+    except Exception:
+        names = []
+    print(f"[GPU] 模型={model_name} 会话 EP={names}", flush=True)
+    if not REQUIRE_GPU:
+        return
+    label = PROVIDERS[0]
+    if isinstance(label, (tuple, list)):
+        label = label[0]
+    if label != CPU_EP and (not names or label not in names or names[0] == CPU_EP):
+        raise RuntimeError(
+            f"GPU 优先模式：模型 {model_name} 未注册 {label}（实际 {names}）"
+        )
+
 
 def get_model_session(model_name: str):
-    """确保单例、平滑地载入并缓存 rembg 模型"""
+    """确保单例、平滑地载入并缓存 rembg 模型。
+
+    GPU 优先：始终先用启动时探测到的 PROVIDERS 建会话；仅当该模型确实无法在
+    GPU EP 上运行时，才单独降级到 CPU。不能调用不带 providers 的 new_session()：
+    rembg 会按 ort.get_device() 再次尝试 CUDA，在无 N 卡机器上重新刷 ORT 错误。
+    """
     with session_lock:
         if model_name not in model_sessions:
-            print(f"[Rembg] 正在初始化/载入模型: {model_name}...")
+            print(f"[Rembg] 正在初始化/载入模型: {model_name}...", flush=True)
             try:
-                model_sessions[model_name] = new_session(model_name, providers=PROVIDERS)
-            except Exception:
-                model_sessions[model_name] = new_session(model_name)
+                session = new_session(model_name, providers=PROVIDERS)
+            except Exception as exc:
+                label = PROVIDERS[0]
+                if isinstance(label, (tuple, list)):
+                    label = label[0]
+                if REQUIRE_GPU:
+                    raise RuntimeError(
+                        f"GPU 优先模式：模型 {model_name} 无法在 {label} 上运行，"
+                        f"且 REMBG_REQUIRE_GPU=1 禁止 CPU 回退（{type(exc).__name__}: {exc}）",
+                    ) from exc
+                print(
+                    f"[GPU] 模型 {model_name} 无法在 {label} 上运行"
+                    f"（{type(exc).__name__}），仅该模型回退 CPU",
+                    flush=True,
+                )
+                session = new_session(model_name, providers=[CPU_EP])
+            _assert_model_session_on_gpu(model_name, session)
+            model_sessions[model_name] = session
         return model_sessions[model_name]
-
 
 @app.get("/api/network")
 async def network_info():

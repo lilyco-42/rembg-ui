@@ -48,6 +48,8 @@ uv sync
 uv run python main.py
 ```
 
+> **AMD ROCm / Radeon 780M 用户**：不要执行上面的 `uv run python main.py`（uv 会把 CUDA 版 ORT 同步回来）。请改看下方「Linux + AMD ROCm：GPU 优先」，使用 `bash scripts/run-rocm.sh`。
+
 启动后打开终端提示的本地地址。默认仅监听 `127.0.0.1`；需要同一 Wi-Fi 下的手机访问时，可以使用：
 
 ```bash
@@ -55,6 +57,21 @@ uv run python main.py --lan
 ```
 
 **注意**：局域网模式会向同一网络开放服务，请仅在可信网络中使用，不要直接暴露至公网。公网部署必须另行配置鉴权、代理与安全策略。
+
+### Linux + AMD ROCm：GPU 优先（Radeon 780M / RDNA3）
+
+默认 `uv sync` 装的是 CUDA 版 `onnxruntime-gpu`；在没有 NVIDIA 驱动 / CUDA 12 运行库的 AMD 机器上，ORT 会误报 CUDA、打印 `libcublasLt.so.12` 错误并**静默回退 CPU**。两个 ORT 发行版共享 `onnxruntime/capi`，不能共存，ROCm 机器请改用 MIGraphX 变体：
+
+```bash
+sudo pacman -S --needed rocm-hip-sdk migraphx rocminfo   # Arch / CachyOS；其它发行版见 docs/AMD-ROCM-GPU.zh-CN.md
+uv sync --extra amd --no-install-package onnxruntime-gpu
+bash scripts/run-rocm.sh
+```
+
+`scripts/run-rocm.sh` 每次启动都会重新对齐依赖，并设置 `REMBG_REQUIRE_GPU=1` + `REMBG_FORCE_PROVIDER=MIGraphXExecutionProvider`：拿不到真实 GPU EP 会**明确报错退出**，不会伪装成 GPU 成功或悄悄用 CPU。脚本用 `uv run --no-sync`，避免 `uv run` 又把 CUDA 版装回来。
+
+启动日志应出现 `[GPU] Provider: MIGraphXExecutionProvider`；首次加载 u2netp 会编译 MIGraphX 缓存（约 3~6 分钟、`~/.cache/rembg-ui-migraphx` 约 312 MB），命中缓存后约 5 秒。ORT 1.27.1 会无条件打印一条 `[MIGraphX EP] MIGraphX ENV Override Variables Set:` 警告，属上游日志、非配置错误。临时允许 CPU 回退：取消 `REMBG_REQUIRE_GPU` 即可。详见 [AMD ROCm 加速说明](docs/AMD-ROCM-GPU.zh-CN.md)。
+
 
 ## WebGPU AI 加速（技术预览）
 

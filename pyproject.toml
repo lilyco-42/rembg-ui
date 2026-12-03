@@ -56,7 +56,8 @@ explicit = true
 # ⚠️ 两个 ORT 发行版共享 onnxruntime/capi 目录，绝不能共存于同一环境；amd 变体构建
 # 必须用 `uv sync --extra amd --no-install-package onnxruntime-gpu` 排除 CUDA 版。
 # 运行前提：用户机器已装 ROCm 用户态（/opt/rocm；Arch: pacman -S rocm-hip-sdk migraphx）。
-# 缺 ROCm 时 detect_providers() 的最小模型探测会话会失败并自动回退 CPU，不影响启动。
+# 缺 ROCm 时 detect_providers() 的最小模型探测会话会失败并自动回退 CPU（REMBG_REQUIRE_GPU=1 时改为明确报错）。
+# 源码运行一键脚本：scripts/run-rocm.sh（自动带上 --no-install-package onnxruntime-gpu 并用 --no-sync 启动）。
 amd = [
     "onnxruntime-migraphx>=1.27,<1.28; sys_platform == 'linux'",
 ]

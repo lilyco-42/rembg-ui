@@ -45,6 +45,9 @@ sudo pacman -S --needed rocm-hip-sdk migraphx rocminfo   # Arch / CachyOS
 首次运行会编译模型缓存（约 5 分钟、`~/.cache/rembg-ui-migraphx/*.mxr` 约 312MB），之后启动约 5 秒。
 没有 ROCm 时程序自动回退 CPU，不会崩溃。详见 `docs/AMD-ROCM-GPU.zh-CN.md`。
 
+源码运行（非安装包）请用 `bash scripts/run-rocm.sh`：它会排除 CUDA 版 ORT、强制
+MIGraphX，并在拿不到 GPU EP 时明确报错而不是静默用 CPU。
+
 ## 技术预览声明
 
 本 Release 是 **technical preview，不是正式可售版本**。合并闸门见 `docs/COMMUNITY-PRO-RELEASE-GATES.md`（8 条强制项仍未全部解除）；

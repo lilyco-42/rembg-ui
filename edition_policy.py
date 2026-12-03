@@ -29,3 +29,14 @@ def require_trusted_cloud_billing():
     """
     if current_edition() == "pro" and os.environ.get("REMBG_HOSTED_PAID_MODE") == "1":
         raise RuntimeError("Hosted Pro billing is not configured; paid inference is disabled")
+
+def require_commercial_license():
+    """Pro 商用部署的许可护栏开关（默认关闭，不破坏既有流程）。
+
+    仅当 REMBG_REQUIRE_COMMERCIAL_LICENSE=1 且当前为 pro 版时，推理入口才强制
+    只允许 model_licenses 白名单内的模型；社区版本地推理不受此限制（免费无限）。
+    """
+    return (
+        current_edition() == "pro"
+        and os.environ.get("REMBG_REQUIRE_COMMERCIAL_LICENSE") == "1"
+    )

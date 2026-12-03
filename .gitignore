@@ -47,3 +47,6 @@ sam_*.pt
 
 # GPU provider detection unit tests
 !tests/test_gpu_providers.py
+
+# Commercial license guard (A-route) unit tests
+!tests/test_model_licenses.py

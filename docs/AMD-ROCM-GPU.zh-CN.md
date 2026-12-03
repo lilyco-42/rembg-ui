@@ -50,10 +50,27 @@ macOS 用默认包走 CoreML。**AMD 变体只在 Linux 有意义。**
 `--no-install-package onnxruntime-gpu` 排除 CUDA 版：
 
 ```bash
-uv sync --extra amd --no-install-package onnxruntime-gpu
-uv run python build_nuitka.py release
+uv sync --frozen --extra amd --no-install-package onnxruntime-gpu
+uv run --no-sync python build_nuitka.py release
 # 产物：dist/rembg-ui.dist/；把整个目录打成 tar.gz 分发
 ```
+
+源码本机运行（不打包）直接用一键脚本，GPU 优先且**不静默回退 CPU**：
+
+```bash
+bash scripts/run-rocm.sh          # 脚本内执行 uv sync --frozen --extra amd --no-install-package onnxruntime-gpu
+bash scripts/run-rocm.sh --lan    # 需要手机 / 局域网访问时
+```
+
+脚本设置 `REMBG_FORCE_PROVIDER=MIGraphXExecutionProvider` 与 `REMBG_REQUIRE_GPU=1`，
+并用 `uv run --no-sync` 启动：拿不到真实 GPU EP 会**明确报错退出**（exit 2），
+不会像旧版那样把 `InferenceSession` 静默回退 CPU 还打印 `[GPU] Provider: CUDAExecutionProvider`。
+脚本会先 `uv sync --frozen --extra amd --no-install-package onnxruntime-gpu`，因此不要再单独执行普通
+`uv sync` / `uv run python main.py`（那会把 CUDA 版 ORT 装回来）；临时允许 CPU 回退可取消
+`REMBG_REQUIRE_GPU`，强制 CPU 可设 `REMBG_FORCE_PROVIDER=CPUExecutionProvider`。
+确认加速看日志 `[GPU] Provider: MIGraphXExecutionProvider`，以及加载模型后
+`get_providers()` 含 MIGraphX（本仓库 `main.py` 已统一把 PROVIDERS 传给 `new_session()`）。
+ORT 1.27.1 启动时会无条件打印一条 `[MIGraphX EP] MIGraphX ENV Override Variables Set:` 警告，可忽略。
 
 `build_nuitka.py` 的 `_bundle_ort_providers()` 会把
 `libonnxruntime_providers_migraphx.so` 等运行期 dlopen 的 EP 库补进产物
