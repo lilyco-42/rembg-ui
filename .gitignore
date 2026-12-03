@@ -50,3 +50,7 @@ sam_*.pt
 
 # Commercial license guard (A-route) unit tests
 !tests/test_model_licenses.py
+
+# Local build artifacts
+dist_release/
+node_modules/
