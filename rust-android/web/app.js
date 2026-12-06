@@ -496,8 +496,10 @@
       const savedAuthor = localStorage.getItem("rembg_author_name") || "lilyco42";
       const author = window.prompt("作者昵称：", savedAuthor) || savedAuthor;
       localStorage.setItem("rembg_author_name", author.trim() || "lilyco42");
-      const galleryBase =
-        localStorage.getItem("rembg_gallery_url") || "https://cutout.lilyco42.top";
+      const customBase = localStorage.getItem("rembg_gallery_url");
+      const endpoints = customBase
+        ? [customBase]
+        : ["https://cutout.lilyco42.top", "https://cutout-gallery.pages.dev"];
       const isBuiltin = state.modelId === "builtin";
       const modelId = isBuiltin ? "no_std" : state.modelId;
       const deviceModel = state.deviceModel || "Rembg Studio";
@@ -514,30 +516,42 @@
         rotate_deg: Math.max(0, Math.min(270, Math.round(state.rotateDeg || 0))),
         ...(state.lastFgRatio !== null ? { fg_ratio_pct: state.lastFgRatio } : {}),
       };
+      const payloadJson = JSON.stringify({
+        title: title.trim(),
+        description: `由 Rembg Studio (${modelId}) 在 ${deviceModel} 离线抠图生成`,
+        author_name: author.trim() || "lilyco42",
+        image_base64: state.resultDataUrl,
+        backdrop: "comic",
+        model_id: modelId,
+        device_model: deviceModel,
+        resolution: state.lastResolution || stageMeta.textContent.split("·")[0]?.trim() || "1024×1024",
+        elapsed_ms: state.lastElapsedMs,
+        cutout_params: cutoutParams,
+        tags: ["RembgStudio", isBuiltin ? "极速去背" : state.modelId],
+      });
       setStatus("正在发布作品卡到 Cutout Pass 社区…");
-      try {
-        const res = await fetch(`${galleryBase.replace(/\/$/, "")}/api/cards`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            title: title.trim(),
-            description: `由 Rembg Studio (${modelId}) 在 ${deviceModel} 离线抠图生成`,
-            author_name: author.trim() || "lilyco42",
-            image_base64: state.resultDataUrl,
-            backdrop: "comic",
-            model_id: modelId,
-            device_model: deviceModel,
-            resolution: state.lastResolution || stageMeta.textContent.split("·")[0]?.trim() || "1024×1024",
-            elapsed_ms: state.lastElapsedMs,
-            cutout_params: cutoutParams,
-            tags: ["RembgStudio", isBuiltin ? "极速去背" : state.modelId],
-          }),
-        });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        setStatus(`已成功发布到社区！访问 ${galleryBase} 查看你的 3D 翻转月卡`);
-      } catch {
-        setStatus(`社区接口尚未绑定域名，已为你打开预览站：${galleryBase}`);
-        window.open(galleryBase, "_blank", "noopener");
+      let publishedBase = "";
+      for (const base of endpoints) {
+        try {
+          const res = await fetch(`${base.replace(/\/$/, "")}/api/cards`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: payloadJson,
+          });
+          if (res.ok) {
+            publishedBase = base;
+            break;
+          }
+        } catch {
+          // try next fallback endpoint
+        }
+      }
+      if (publishedBase) {
+        setStatus(`已成功发布到社区！访问 ${publishedBase} 查看你的 3D 翻转月卡`);
+        window.open(publishedBase, "_blank", "noopener");
+      } else {
+        setStatus(`社区接口暂时不可达，已为你打开预览站：${endpoints[endpoints.length - 1]}`);
+        window.open(endpoints[endpoints.length - 1], "_blank", "noopener");
       }
     });
   }
