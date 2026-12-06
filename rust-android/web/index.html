@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Rembg Studio · 纯 Rust 安卓抠图</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <h1>Rembg Studio</h1>
+        <p id="runtime-badge" class="badge">正在连接本地 Rust 引擎…</p>
+      </div>
+      <button id="btn-sample" type="button" class="btn btn-ghost">示例图</button>
+    </header>
+
+    <section class="stage-card">
+      <div class="stage-head">
+        <span id="stage-meta" class="meta">未加载图片</span>
+        <div class="seg" role="tablist" aria-label="视图切换">
+          <button id="tab-result" type="button" class="seg-btn active">抠图结果</button>
+          <button id="tab-orig" type="button" class="seg-btn">原图</button>
+        </div>
+      </div>
+      <div class="preview-box checkerboard">
+        <img id="preview-img" alt="预览图" hidden />
+        <div id="empty-hint" class="empty-hint">
+          <p>选择相册照片，或点右上角「示例图」立即体验纯 Rust 离线抠图</p>
+        </div>
+      </div>
+      <div class="action-row">
+        <label class="btn btn-primary file-btn">
+          选择照片
+          <input id="file-input" type="file" accept="image/*" hidden />
+        </label>
+        <button id="btn-run" type="button" class="btn btn-accent" disabled>立即抠图</button>
+        <a id="btn-save" class="btn btn-ghost" download="rembg-cutout.png" aria-disabled="true">保存 PNG</a>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="field">
+        <label for="mode-select">抠图算法（no_std 纯 Rust）</label>
+        <select id="mode-select">
+          <option value="auto_border">智能边缘去背（推荐 · 商品/证件）</option>
+          <option value="chroma_key">色键抠图（绿幕/纯色底）</option>
+          <option value="luma_key">亮底去白（白纸签名/印章）</option>
+        </select>
+      </div>
+
+      <div class="sliders">
+        <div class="field">
+          <label for="tol-range">背景容差：<strong id="tol-val">42</strong></label>
+          <input id="tol-range" type="range" min="5" max="160" value="42" />
+        </div>
+        <div class="field">
+          <label for="feather-range">边缘羽化：<strong id="feather-val">3</strong></label>
+          <input id="feather-range" type="range" min="0" max="10" value="3" />
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label-text">背景替换</span>
+        <div id="bg-chips" class="chips">
+          <button type="button" class="chip active" data-bg="transparent">透明 PNG</button>
+          <button type="button" class="chip" data-bg="#ffffff">电商纯白</button>
+          <button type="button" class="chip" data-bg="#438edb">证件蓝</button>
+          <button type="button" class="chip" data-bg="#d92b2b">证件红</button>
+        </div>
+      </div>
+
+      <div class="toggles">
+        <label class="toggle-item">
+          <input id="chk-square" type="checkbox" />
+          <span>1:1 电商方图（自动居中留白）</span>
+        </label>
+        <button id="btn-rotate" type="button" class="btn btn-ghost btn-sm">旋转 90° (<span id="rot-val">0</span>°)</button>
+      </div>
+    </section>
+
+    <p id="status-bar" class="status" role="status" aria-live="polite"></p>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
