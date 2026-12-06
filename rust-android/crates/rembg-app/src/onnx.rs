@@ -17,6 +17,7 @@ const DOWNLOAD_MIRRORS: &[&str] = &["https://gh-proxy.com/", ""];
 #[derive(Debug, Clone, Copy)]
 pub struct ModelSpec {
     pub id: &'static str,
+    pub group: &'static str,
     pub label: &'static str,
     pub size_label: &'static str,
     pub specialty: &'static str,
@@ -33,12 +34,14 @@ const HALF_MEAN: [f32; 3] = [0.5, 0.5, 0.5];
 const UNIT_STD: [f32; 3] = [1.0, 1.0, 1.0];
 
 pub const BUILTIN_MODELS: &[ModelSpec] = &[
+    // === 极速轻量 ===
     ModelSpec {
         id: "u2netp",
-        label: "极速通用 AI (u2netp)",
-        size_label: "4.7 MB",
-        specialty: "日常物品、商品、人像快速去背，所有手机通吃",
-        speed_tier: "极速 (~1s) · 320px · 低内存",
+        group: "极速轻量（全设备通吃）",
+        label: "极速通用 (u2netp)",
+        size_label: "4.4 MB",
+        specialty: "日常物品、商品、人像极速去背，所有手机与低配电脑秒开",
+        speed_tier: "极速 (~1s) · 320px · 超低内存",
         input_size: 320,
         mean: IMAGENET_MEAN,
         std: IMAGENET_STD,
@@ -46,32 +49,24 @@ pub const BUILTIN_MODELS: &[ModelSpec] = &[
     },
     ModelSpec {
         id: "silueta",
-        label: "轻量高精度 (silueta)",
+        group: "极速轻量（全设备通吃）",
+        label: "轻量高精度 (silueta · 手机主力推荐)",
         size_label: "43 MB",
-        specialty: "边缘更干净的通用商品与人像，平衡速度与精度",
+        specialty: "发丝、商品与复杂边缘非常干净，8GB 手机主力首选",
         speed_tier: "较快 (~2s) · 320px · 轻量内存",
         input_size: 320,
         mean: IMAGENET_MEAN,
         std: IMAGENET_STD,
         url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx",
     },
-    ModelSpec {
-        id: "u2net_human_seg",
-        label: "人像发丝 (u2net_human)",
-        size_label: "176 MB",
-        specialty: "专攻人像、自拍、证件照轮廓与肩颈分割",
-        speed_tier: "中等 (~4s) · 320px · 需 6GB+ RAM",
-        input_size: 320,
-        mean: IMAGENET_MEAN,
-        std: IMAGENET_STD,
-        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx",
-    },
+    // === 通用高精度 ===
     ModelSpec {
         id: "u2net",
+        group: "通用高精度",
         label: "经典通用 (u2net)",
-        size_label: "176 MB",
-        specialty: "复杂背景通用主体分割，老牌稳定",
-        speed_tier: "中等 (~4s) · 320px · 需 6GB+ RAM",
+        size_label: "168 MB",
+        specialty: "经典多场景主体分割，稳定均衡",
+        speed_tier: "中等 (~3s) · 320px · 6GB+ RAM",
         input_size: 320,
         mean: IMAGENET_MEAN,
         std: IMAGENET_STD,
@@ -79,21 +74,85 @@ pub const BUILTIN_MODELS: &[ModelSpec] = &[
     },
     ModelSpec {
         id: "isnet-general-use",
-        label: "高清细节 (isnet · 1024)",
-        size_label: "176 MB",
-        specialty: "1024 高清输入，适合精细商品、饰品、毛发边缘",
-        speed_tier: "高清 (~10s) · 1024px · 需 8GB+ RAM",
+        group: "通用高精度",
+        label: "高清细节 (isnet-general · 1024)",
+        size_label: "171 MB",
+        specialty: "1024 高清输入，适合精细电商商品、饰品与毛发边缘",
+        speed_tier: "高清 · 1024px · 8GB+ RAM",
         input_size: 1024,
         mean: HALF_MEAN,
         std: UNIT_STD,
         url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
     },
     ModelSpec {
+        id: "birefnet-general-lite",
+        group: "通用高精度",
+        label: "BiRefNet 轻量通用 (1024)",
+        size_label: "214 MB",
+        specialty: "Swin-Tiny 轻量化 BiRefNet，兼顾复杂场景边缘与速度",
+        speed_tier: "高清 · 1024px · 8GB+ RAM",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-bb_swin_v1_tiny-epoch_232.onnx",
+    },
+    // === 人像 · 动漫 · 服装专精 ===
+    ModelSpec {
+        id: "u2net_human_seg",
+        group: "人像 · 动漫 · 服装专精",
+        label: "人像发丝 (u2net_human_seg)",
+        size_label: "168 MB",
+        specialty: "专攻人像、自拍、证件照肩颈与头发轮廓",
+        speed_tier: "中等 (~3s) · 320px · 6GB+ RAM",
+        input_size: 320,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx",
+    },
+    ModelSpec {
+        id: "isnet-anime",
+        group: "人像 · 动漫 · 服装专精",
+        label: "动漫插画专精 (isnet-anime · 1024)",
+        size_label: "171 MB",
+        specialty: "二次元立绘、动漫人物、手绘插画与细线条抠图",
+        speed_tier: "高清 · 1024px · 8GB+ RAM",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: UNIT_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-anime.onnx",
+    },
+    ModelSpec {
+        id: "u2net_cloth_seg",
+        group: "人像 · 动漫 · 服装专精",
+        label: "服装解析 (u2net_cloth_seg)",
+        size_label: "169 MB",
+        specialty: "专攻服装、上衣/下装/连衣裙电商主体分割",
+        speed_tier: "中等 · 768px · 6GB+ RAM",
+        input_size: 768,
+        mean: HALF_MEAN,
+        std: HALF_MEAN,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_cloth_seg.onnx",
+    },
+    ModelSpec {
+        id: "birefnet-portrait",
+        group: "人像 · 动漫 · 服装专精",
+        label: "BiRefNet 旗舰人像 (1024)",
+        size_label: "973 MB",
+        specialty: "棚拍级人像发丝、婚纱与复杂背景人像分割",
+        speed_tier: "旗舰 · 1024px · 建议桌面端 / 16GB 手机",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-portrait-epoch_150.onnx",
+    },
+    // === 旗舰大模型 (BiRefNet / BRIA RMBG) ===
+    ModelSpec {
         id: "bria-rmbg-int8",
-        label: "BRIA RMBG-2.0 量化版 (手机推荐 · 1024)",
+        group: "旗舰大模型 (1024px)",
+        label: "BRIA RMBG-2.0 量化版 (INT8 · 349MB)",
         size_label: "349 MB",
-        specialty: "INT8 动态量化版旗舰发丝/半透明抠图，体积与内存降至 1/4（非商用许可）",
-        speed_tier: "高清 · 1024px · 6GB+ 手机可稳跑",
+        specialty: "INT8 动态量化旗舰发丝/半透明物体抠图（非商用许可）",
+        speed_tier: "旗舰 · 1024px · 建议桌面端 / 12GB+ 手机",
         input_size: 1024,
         mean: IMAGENET_MEAN,
         std: IMAGENET_STD,
@@ -101,14 +160,75 @@ pub const BUILTIN_MODELS: &[ModelSpec] = &[
     },
     ModelSpec {
         id: "bria-rmbg",
-        label: "BRIA RMBG-2.0 原版 (FP32 · 1024)",
+        group: "旗舰大模型 (1024px)",
+        label: "BRIA RMBG-2.0 原版 (FP32 · 977MB)",
         size_label: "977 MB",
-        specialty: "未量化 FP32 旗舰版，峰值内存 >4.5 GB，仅建议 16GB 旗舰机或桌面端使用",
-        speed_tier: "极重 · 1024px · 手机优先选上方 INT8 量化版",
+        specialty: "原版 FP32 旗舰发丝与透明玻璃抠图（非商用许可）",
+        speed_tier: "极重 · 1024px · 建议桌面端 / 16GB 旗舰机",
         input_size: 1024,
         mean: IMAGENET_MEAN,
         std: IMAGENET_STD,
-        url: "https://github.com/lilyco-42/rembg-ui/releases/download/v0.0.0/bria-rmbg-2.0.onnx",
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/bria-rmbg-2.0.onnx",
+    },
+    ModelSpec {
+        id: "birefnet-general",
+        group: "旗舰大模型 (1024px)",
+        label: "BiRefNet 最强通用 (1024)",
+        size_label: "973 MB",
+        specialty: "开源 SOTA 通用高精分割，适用绝大多数复杂场景",
+        speed_tier: "旗舰 · 1024px · 建议桌面端 / 16GB 旗舰机",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx",
+    },
+    ModelSpec {
+        id: "birefnet-massive",
+        group: "旗舰大模型 (1024px)",
+        label: "BiRefNet 海量数据版 (1024)",
+        size_label: "973 MB",
+        specialty: "超大规模数据集训练，泛化能力极强",
+        speed_tier: "旗舰 · 1024px · 建议桌面端 / 16GB 旗舰机",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-massive-TR_DIS5K_TR_TEs-epoch_420.onnx",
+    },
+    ModelSpec {
+        id: "birefnet-dis",
+        group: "旗舰大模型 (1024px)",
+        label: "BiRefNet 二分精细 (DIS · 1024)",
+        size_label: "973 MB",
+        specialty: "高精细镂空、栏杆、网纱、复杂边缘二分图像分割",
+        speed_tier: "旗舰 · 1024px · 建议桌面端 / 16GB 旗舰机",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-DIS-epoch_590.onnx",
+    },
+    ModelSpec {
+        id: "birefnet-hrsod",
+        group: "旗舰大模型 (1024px)",
+        label: "BiRefNet 高清显著 (HRSOD · 1024)",
+        size_label: "973 MB",
+        specialty: "高分辨率显著物体提取，适合大场景单主体",
+        speed_tier: "旗舰 · 1024px · 建议桌面端 / 16GB 旗舰机",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-HRSOD_DHU-epoch_115.onnx",
+    },
+    ModelSpec {
+        id: "birefnet-cod",
+        group: "旗舰大模型 (1024px)",
+        label: "BiRefNet 伪装检测 (COD · 1024)",
+        size_label: "973 MB",
+        specialty: "前景与背景颜色极相近的伪装/低对比度物体分离",
+        speed_tier: "旗舰 · 1024px · 建议桌面端 / 16GB 旗舰机",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-COD-epoch_125.onnx",
     },
 ];
 
@@ -116,6 +236,7 @@ pub const BUILTIN_MODELS: &[ModelSpec] = &[
 #[derive(Debug, Clone, Serialize)]
 pub struct ModelStatus {
     pub id: String,
+    pub group: String,
     pub label: String,
     pub size_label: String,
     pub specialty: String,
@@ -237,7 +358,7 @@ fn ort_dylib_candidates() -> Vec<String> {
     out
 }
 
-/// ONNX Runtime (`ort` 动态加载) 模型缓存与推理中心，100% 兼容 `bria-rmbg` / `birefnet` / `u2netp`。
+/// ONNX Runtime (`ort` 动态加载) 模型缓存与高性能推理中心。
 pub struct ModelHub {
     models_dir: PathBuf,
     cache: Mutex<Option<CachedSession>>,
@@ -291,6 +412,7 @@ impl ModelHub {
                     .unwrap_or(0);
                 ModelStatus {
                     id: spec.id.to_string(),
+                    group: spec.group.to_string(),
                     label: spec.label.to_string(),
                     size_label: spec.size_label.to_string(),
                     specialty: spec.specialty.to_string(),
@@ -317,6 +439,7 @@ impl ModelHub {
                 let size_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
                 items.push(ModelStatus {
                     id: stem.to_string(),
+                    group: "自定义本地导入".to_string(),
                     label: format!("本地 ONNX ({stem})"),
                     size_label: format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0)),
                     specialty: "用户自定义导入的本地 ONNX 模型".to_string(),
@@ -332,7 +455,7 @@ impl ModelHub {
 
     pub fn download_model(&self, model_id: &str) -> Result<ModelStatus, String> {
         let spec = find_spec(model_id).ok_or_else(|| {
-            format!("未知内置模型: {model_id}，请使用「导入」加载自定义 .onnx 模型")
+            format!("未知内置模型: {model_id}，请使用「导入 .onnx」加载自定义模型")
         })?;
         fs::create_dir_all(&self.models_dir).map_err(|e| format!("创建模型目录失败: {e}"))?;
 
@@ -405,6 +528,7 @@ impl ModelHub {
 
         Ok(ModelStatus {
             id: spec.id.to_string(),
+            group: spec.group.to_string(),
             label: spec.label.to_string(),
             size_label: spec.size_label.to_string(),
             specialty: spec.specialty.to_string(),
@@ -441,22 +565,7 @@ impl ModelHub {
             }
         }
         let size_bytes = bytes.len() as u64;
-        Ok(ModelStatus {
-            id: clean_id.to_string(),
-            label: find_spec(clean_id)
-                .map(|s| s.label.to_string())
-                .unwrap_or_else(|| format!("本地 ONNX ({clean_id})")),
-            size_label: format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0)),
-            specialty: find_spec(clean_id)
-                .map(|s| s.specialty.to_string())
-                .unwrap_or_else(|| "用户自定义导入的本地 ONNX 模型".to_string()),
-            speed_tier: find_spec(clean_id)
-                .map(|s| s.speed_tier.to_string())
-                .unwrap_or_else(|| "自定义 · 320px · 离线".to_string()),
-            downloaded: true,
-            loaded: false,
-            size_bytes,
-        })
+        Ok(build_imported_status(clean_id, size_bytes, true))
     }
 
     pub fn import_chunk(&self, req: ModelImportChunkReq) -> Result<ModelStatus, String> {
@@ -525,22 +634,7 @@ impl ModelHub {
             self.reset_progress();
         }
 
-        Ok(ModelStatus {
-            id: clean_id.to_string(),
-            label: find_spec(clean_id)
-                .map(|s| s.label.to_string())
-                .unwrap_or_else(|| format!("本地 ONNX ({clean_id})")),
-            size_label: format!("{:.1} MB", cur_bytes as f64 / (1024.0 * 1024.0)),
-            specialty: find_spec(clean_id)
-                .map(|s| s.specialty.to_string())
-                .unwrap_or_else(|| "用户自定义导入的本地 ONNX 模型".to_string()),
-            speed_tier: find_spec(clean_id)
-                .map(|s| s.speed_tier.to_string())
-                .unwrap_or_else(|| "自定义 · 320px · 离线".to_string()),
-            downloaded: finished,
-            loaded: false,
-            size_bytes: cur_bytes,
-        })
+        Ok(build_imported_status(clean_id, cur_bytes, finished))
     }
 
     pub fn delete_model(&self, model_id: &str) -> Result<(), String> {
@@ -600,14 +694,14 @@ impl ModelHub {
             let opt_level = if is_huge {
                 GraphOptimizationLevel::Disable
             } else {
-                GraphOptimizationLevel::Level1
+                GraphOptimizationLevel::Level3
             };
-            let threads = if is_huge { 2 } else { 4 };
+            let threads = optimal_intra_threads(is_huge);
             self.set_progress(
                 "inferring",
                 &title,
                 30,
-                format!("正在低内存加载 {model_id}.onnx 权重（首次稍慢）…"),
+                format!("加载 {model_id}.onnx ({threads} 线程优化)…"),
             );
             let session = Session::builder()
                 .map_err(|e| format!("创建 ONNX Session 失败: {e}"))?
@@ -615,6 +709,8 @@ impl ModelHub {
                 .map_err(|e| format!("配置图优化等级失败: {e}"))?
                 .with_memory_pattern(!is_huge)
                 .map_err(|e| format!("配置内存模式失败: {e}"))?
+                .with_inter_threads(1)
+                .map_err(|e| format!("配置并发调度失败: {e}"))?
                 .with_intra_threads(threads)
                 .map_err(|e| format!("配置线程数失败: {e}"))?
                 .commit_from_file(&path)
@@ -640,16 +736,16 @@ impl ModelHub {
             &title,
             52,
             format!(
-                "缩放与归一化至 {}×{} 输入张量…",
+                "快速预处理 {}×{} 张量…",
                 cached.input_size, cached.input_size
             ),
         );
-        let tensor = preprocess_rgba(rgba, cached.input_size, mean, std)?;
+        let tensor = preprocess_rgba_fast(rgba, cached.input_size, mean, std)?;
         self.set_progress(
             "inferring",
             &title,
             72,
-            "正在执行 ONNX 神经网络前向推理…".into(),
+            "执行 ONNX 神经网络前向推理…".into(),
         );
         let outputs = cached
             .session
@@ -659,7 +755,7 @@ impl ModelHub {
             "inferring",
             &title,
             92,
-            "正在提取 Alpha 掩码并合成透明 PNG…".into(),
+            "提取 Alpha 掩码并高速 PNG 编码…".into(),
         );
         let (_, first) = outputs
             .iter()
@@ -688,6 +784,43 @@ impl ModelHub {
     }
 }
 
+fn build_imported_status(clean_id: &str, size_bytes: u64, downloaded: bool) -> ModelStatus {
+    let spec = find_spec(clean_id);
+    ModelStatus {
+        id: clean_id.to_string(),
+        group: spec
+            .map(|s| s.group.to_string())
+            .unwrap_or_else(|| "自定义本地导入".to_string()),
+        label: spec
+            .map(|s| s.label.to_string())
+            .unwrap_or_else(|| format!("本地 ONNX ({clean_id})")),
+        size_label: format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0)),
+        specialty: spec
+            .map(|s| s.specialty.to_string())
+            .unwrap_or_else(|| "用户自定义导入的本地 ONNX 模型".to_string()),
+        speed_tier: spec
+            .map(|s| s.speed_tier.to_string())
+            .unwrap_or_else(|| "自定义 · 320px · 离线".to_string()),
+        downloaded,
+        loaded: false,
+        size_bytes,
+    }
+}
+
+fn optimal_intra_threads(is_huge: bool) -> usize {
+    if is_huge {
+        return 2;
+    }
+    let cpus = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    if cfg!(target_os = "android") {
+        cpus.clamp(2, 4)
+    } else {
+        (cpus / 2).clamp(2, 8)
+    }
+}
+
 fn check_memory_headroom(model_id: &str, file_bytes: u64) -> Result<(), String> {
     let model_mb = file_bytes as f64 / (1024.0 * 1024.0);
     if model_mb < 150.0 {
@@ -696,10 +829,14 @@ fn check_memory_headroom(model_id: &str, file_bytes: u64) -> Result<(), String> 
     let Some(avail_mb) = read_available_mem_mb() else {
         return Ok(());
     };
-    let needed_mb = model_mb * 3.2 + 450.0;
+    let needed_mb = if model_mb > 300.0 {
+        model_mb * 3.5 + 1200.0
+    } else {
+        model_mb * 2.5 + 450.0
+    };
     if avail_mb < needed_mb {
         return Err(format!(
-            "当前手机可用内存仅 {avail_mb:.0} MB，不足以安全加载 {model_id}（约需 {needed_mb:.0} MB），已自动拦截防闪退。请改用 bria-rmbg-int8 / silueta / u2netp。"
+            "当前可用内存仅 {avail_mb:.0} MB，不足以安全加载 {model_id}（约需 {needed_mb:.0} MB），已自动拦截防闪退。建议改用 silueta / u2netp。"
         ));
     }
     Ok(())
@@ -773,7 +910,8 @@ fn validate_model_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn preprocess_rgba(
+/// 预计算 FMA 缩放与偏移，单遍无越界遍历填充 NCHW 张量。
+fn preprocess_rgba_fast(
     rgba: &image::RgbaImage,
     size: u32,
     mean: [f32; 3],
@@ -783,15 +921,23 @@ fn preprocess_rgba(
     let s = size as usize;
     let plane = s * s;
     let mut data = vec![0f32; 3 * plane];
+    let (r_plane, rest) = data.split_at_mut(plane);
+    let (g_plane, b_plane) = rest.split_at_mut(plane);
 
-    for y in 0..s {
-        for x in 0..s {
-            let px = resized.get_pixel(x as u32, y as u32);
-            let idx = y * s + x;
-            data[idx] = (f32::from(px[0]) / 255.0 - mean[0]) / std[0];
-            data[plane + idx] = (f32::from(px[1]) / 255.0 - mean[1]) / std[1];
-            data[2 * plane + idx] = (f32::from(px[2]) / 255.0 - mean[2]) / std[2];
+    let scale_r = 1.0 / (255.0 * std[0]);
+    let scale_g = 1.0 / (255.0 * std[1]);
+    let scale_b = 1.0 / (255.0 * std[2]);
+    let bias_r = -mean[0] / std[0];
+    let bias_g = -mean[1] / std[1];
+    let bias_b = -mean[2] / std[2];
+
+    for (i, px) in resized.as_raw().as_chunks::<4>().0.iter().enumerate() {
+        if i >= plane {
+            break;
         }
+        r_plane[i] = f32::from(px[0]).mul_add(scale_r, bias_r);
+        g_plane[i] = f32::from(px[1]).mul_add(scale_g, bias_g);
+        b_plane[i] = f32::from(px[2]).mul_add(scale_b, bias_b);
     }
     Tensor::from_array(([1usize, 3, s, s], data)).map_err(|e| format!("构建输入张量失败: {e}"))
 }
@@ -821,16 +967,15 @@ fn extract_mask_u8(
             max_v = max_v.max(v);
         }
     }
-    let span = (max_v - min_v).max(1e-6);
+    let inv_span = 255.0 / (max_v - min_v).max(1e-6);
     let mask = slice
         .iter()
         .map(|&v| {
-            let norm = if v.is_finite() {
-                ((v - min_v) / span).clamp(0.0, 1.0)
+            if v.is_finite() {
+                ((v - min_v) * inv_span).clamp(0.0, 255.0) as u8
             } else {
-                0.0
-            };
-            (norm * 255.0) as u8
+                0
+            }
         })
         .collect();
     Ok((w, h, mask))
@@ -841,14 +986,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn model_hub_lists_builtin_models_and_validates_id() {
+    fn model_hub_lists_all_16_builtin_models_and_validates_id() {
         let dir = std::env::temp_dir().join("rembg-test-models");
         let hub = ModelHub::new(dir);
         let list = hub.list_models();
-        assert!(list.iter().any(|m| m.id == "u2netp"));
-        assert!(list.iter().any(|m| m.id == "bria-rmbg"));
+        assert!(list.len() >= 16);
+        for id in [
+            "u2netp",
+            "silueta",
+            "u2net",
+            "isnet-general-use",
+            "isnet-anime",
+            "u2net_human_seg",
+            "u2net_cloth_seg",
+            "birefnet-general-lite",
+            "birefnet-general",
+            "birefnet-massive",
+            "birefnet-portrait",
+            "birefnet-dis",
+            "birefnet-hrsod",
+            "birefnet-cod",
+            "bria-rmbg-int8",
+            "bria-rmbg",
+        ] {
+            assert!(list.iter().any(|m| m.id == id), "missing model {id}");
+        }
         assert!(validate_model_id("../etc").is_err());
-        assert!(validate_model_id("bria-rmbg").is_ok());
+        assert!(validate_model_id("birefnet-general").is_ok());
     }
 
     #[test]

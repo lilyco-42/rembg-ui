@@ -160,18 +160,31 @@
       const list = await res.json();
       state.models = Array.isArray(list) ? list : [];
       const prev = state.modelId;
-      modelSelect.innerHTML = `<option value="builtin">内置极速算法（no_std 零依赖 · 5ms）</option>`;
+      modelSelect.innerHTML = `<option value="builtin">⚡ 内置极速算法（no_std 零依赖 · 5ms）</option>`;
+      const groups = new Map();
       for (const m of state.models) {
-        const tag = m.downloaded ? "✓ 已下载" : `未下载 · ${m.size_label}`;
-        const opt = document.createElement("option");
-        opt.value = m.id;
-        opt.textContent = `${m.label} [${tag}]`;
-        modelSelect.appendChild(opt);
+        const g = m.group || "其他模型";
+        if (!groups.has(g)) groups.set(g, []);
+        groups.get(g).push(m);
+      }
+      for (const [gName, items] of groups.entries()) {
+        const og = document.createElement("optgroup");
+        og.label = `${gName} (${items.length})`;
+        for (const m of items) {
+          const tag = m.downloaded ? "✓ 已就绪" : `未下载 · ${m.size_label}`;
+          const opt = document.createElement("option");
+          opt.value = m.id;
+          opt.textContent = `${m.label} [${tag}]`;
+          og.appendChild(opt);
+        }
+        modelSelect.appendChild(og);
       }
       if (state.models.some((m) => m.id === prev)) {
         state.modelId = prev;
       } else {
-        const ready = state.models.find((m) => m.downloaded);
+        const ready =
+          state.models.find((m) => m.id === "silueta" && m.downloaded) ||
+          state.models.find((m) => m.downloaded);
         state.modelId = ready ? ready.id : "builtin";
       }
       modelSelect.value = state.modelId;
@@ -302,14 +315,46 @@
     }
   }
 
+  function downscaleImageIfNeeded(dataUrl, maxSide) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h || Math.max(w, h) <= maxSide) {
+          resolve({ dataUrl, w, h });
+          return;
+        }
+        const scale = maxSide / Math.max(w, h);
+        const nw = Math.max(1, Math.round(w * scale));
+        const nh = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = nw;
+        canvas.height = nh;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve({ dataUrl, w, h });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, nw, nh);
+        resolve({ dataUrl: canvas.toDataURL("image/jpeg", 0.92), w: nw, h: nh });
+      };
+      img.onerror = () => resolve({ dataUrl, w: 0, h: 0 });
+      img.src = dataUrl;
+    });
+  }
+
   function handlePickedImage(file) {
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = () => {
-      state.origDataUrl = String(reader.result || "");
+    reader.onload = async () => {
+      const rawUrl = String(reader.result || "");
+      const { dataUrl, w, h } = await downscaleImageIfNeeded(rawUrl, 1600);
+      state.origDataUrl = dataUrl;
       state.resultDataUrl = "";
       state.view = "orig";
-      stageMeta.textContent = `${file.name} (${Math.round(file.size / 1024)} KB)`;
+      const dim = w && h ? `${w}×${h}` : `${Math.round(file.size / 1024)} KB`;
+      stageMeta.textContent = `${file.name} (${dim})`;
       renderPreview();
       runCutout();
     };
