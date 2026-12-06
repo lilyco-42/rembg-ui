@@ -1,0 +1,25 @@
+[package]
+name = "rembg-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Rembg Studio Android cdylib + desktop preview powered by lapk-runtime & rembg-core"
+
+[lib]
+name = "app"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "rembg-desktop"
+path = "src/main.rs"
+
+[dependencies]
+base64 = { workspace = true }
+image = { workspace = true }
+lapk-runtime = { workspace = true }
+rembg-core = { workspace = true }
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { workspace = true }
