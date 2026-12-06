@@ -208,15 +208,31 @@ fn ort_dylib_candidates() -> Vec<String> {
     }
     #[cfg(not(target_os = "android"))]
     {
+        let lib_name = if cfg!(target_os = "windows") {
+            "onnxruntime.dll"
+        } else if cfg!(target_os = "macos") {
+            "libonnxruntime.dylib"
+        } else {
+            "libonnxruntime.so"
+        };
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let beside = dir.join(lib_name);
+                if beside.is_file() {
+                    out.push(beside.to_string_lossy().into_owned());
+                }
+            }
+        }
+        #[cfg(target_os = "linux")]
         for p in [
             "/usr/lib/python3.14/site-packages/onnxruntime/capi/libonnxruntime.so.1.29.0",
             "/usr/lib/libonnxruntime.so",
-            "libonnxruntime.so",
         ] {
-            if Path::new(p).is_file() || p == "libonnxruntime.so" {
+            if Path::new(p).is_file() {
                 out.push(p.to_string());
             }
         }
+        out.push(lib_name.to_string());
     }
     out
 }

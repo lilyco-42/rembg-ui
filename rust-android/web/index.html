@@ -1,35 +1,110 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="dark">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Rembg Studio · 纯 Rust 安卓抠图</title>
+  <title>Rembg Studio · Lilyco OpenUI</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <main class="shell">
-    <header class="topbar">
-      <div>
-        <h1>Rembg Studio</h1>
-        <p id="runtime-badge" class="badge">正在连接本地 Rust 引擎…</p>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">R</div>
+        <div class="brand-text">
+          <h1>Rembg Studio</h1>
+          <span class="brand-sub">Lilyco OpenUI · Rust + ORT</span>
+        </div>
+        <button id="btn-theme" type="button" class="icon-btn" title="切换深浅主题" aria-label="切换深浅主题">◐</button>
       </div>
-      <button id="btn-sample" type="button" class="btn btn-ghost">示例图</button>
-    </header>
 
-    <section class="stage-card">
-      <div class="stage-head">
-        <span id="stage-meta" class="meta">未加载图片</span>
-        <div class="seg" role="tablist" aria-label="视图切换">
-          <button id="tab-result" type="button" class="seg-btn active">抠图结果</button>
-          <button id="tab-orig" type="button" class="seg-btn">原图</button>
+      <div class="status-chip" id="runtime-badge">正在连接本地 Rust 引擎…</div>
+
+      <section class="side-section">
+        <div class="sec-title">推理引擎 / ONNX 模型</div>
+        <select id="model-select" aria-label="选择推理引擎或模型">
+          <option value="builtin">内置极速算法（no_std · 5ms）</option>
+        </select>
+        <div class="btn-group-3">
+          <button id="btn-download" type="button" class="btn btn-primary btn-sm" hidden>下载模型</button>
+          <button id="btn-delete-model" type="button" class="btn btn-ghost btn-sm" hidden>清理</button>
+          <label class="btn btn-secondary btn-sm">
+            导入 .onnx
+            <input id="onnx-input" type="file" accept=".onnx,application/octet-stream" hidden />
+          </label>
         </div>
-      </div>
-      <div class="preview-box checkerboard">
-        <img id="preview-img" alt="预览图" hidden />
-        <div id="empty-hint" class="empty-hint">
-          <p>选择相册照片，或点右上角「示例图」立即体验纯 Rust 离线抠图</p>
+
+        <div id="model-card" class="info-card">
+          <div class="card-row">
+            <span id="model-tier" class="pill">极速 · 5ms</span>
+            <span id="model-state-pill" class="pill pill-ok">内置就绪</span>
+          </div>
+          <p id="model-hint" class="muted-text">纯 Rust no_std 内置算法，零下载、适合纯色/棚拍背景</p>
         </div>
-      </div>
+      </section>
+
+      <section class="side-section" id="classic-controls">
+        <div class="sec-title">内置算法微调</div>
+        <select id="mode-select" aria-label="内置算法模式">
+          <option value="auto_border">智能边缘去背（推荐 · 商品/证件）</option>
+          <option value="chroma_key">色键抠图（绿幕/纯色底）</option>
+          <option value="luma_key">亮底去白（白纸签名/印章）</option>
+        </select>
+        <div class="slider-pair">
+          <label class="slider-field">
+            <span>容差 <strong id="tol-val">42</strong></span>
+            <input id="tol-range" type="range" min="5" max="160" value="42" />
+          </label>
+          <label class="slider-field">
+            <span>羽化 <strong id="feather-val">3</strong></span>
+            <input id="feather-range" type="range" min="0" max="10" value="3" />
+          </label>
+        </div>
+      </section>
+
+      <section class="side-section">
+        <div class="sec-title">背景与电商构图</div>
+        <div id="bg-chips" class="chips">
+          <button type="button" class="chip active" data-bg="transparent">透明 PNG</button>
+          <button type="button" class="chip" data-bg="#ffffff">电商白</button>
+          <button type="button" class="chip" data-bg="#438edb">证件蓝</button>
+          <button type="button" class="chip" data-bg="#d92b2b">证件红</button>
+        </div>
+        <div class="tool-row">
+          <label class="check-row">
+            <input id="chk-square" type="checkbox" />
+            <span>1:1 电商方图留白</span>
+          </label>
+          <button id="btn-rotate" type="button" class="btn btn-secondary btn-sm">旋转 <span id="rot-val">0</span>°</button>
+        </div>
+      </section>
+
+      <section class="quark-card">
+        <div class="card-row">
+          <strong>内网离线模型包（夸克网盘）</strong>
+          <div class="quark-actions">
+            <button id="btn-copy-quark" type="button" class="btn btn-ghost btn-xs">复制</button>
+            <a class="btn btn-primary btn-xs" href="https://pan.quark.cn/s/8569d7adef0f" target="_blank" rel="noopener">网盘</a>
+          </div>
+        </div>
+        <p class="muted-text">支持 4 MiB 分块导入任意大小 .onnx（含 7 模型合集，永久免密）。</p>
+      </section>
+    </aside>
+
+    <main class="workspace">
+      <header class="ws-header">
+        <div class="ws-meta">
+          <span id="stage-meta" class="muted-text">未加载图片 · 支持拖拽或选图</span>
+        </div>
+        <div class="ws-actions">
+          <div class="seg" role="tablist" aria-label="视图切换">
+            <button id="tab-result" type="button" class="seg-btn active">抠图结果</button>
+            <button id="tab-orig" type="button" class="seg-btn">原图</button>
+          </div>
+          <button id="btn-sample" type="button" class="btn btn-secondary btn-sm">示例图</button>
+        </div>
+      </header>
+
       <div id="progress-box" class="progress-box" hidden>
         <div class="progress-head">
           <strong id="progress-label">处理中…</strong>
@@ -38,96 +113,30 @@
         <div class="progress-track">
           <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
         </div>
-        <p id="progress-detail" class="meta">准备中…</p>
+        <p id="progress-detail" class="muted-text">准备中…</p>
       </div>
 
-      <div class="action-row">
-        <label class="btn btn-primary file-btn">
-          选择照片
-          <input id="file-input" type="file" accept="image/*" hidden />
-        </label>
-        <button id="btn-run" type="button" class="btn btn-accent" disabled>立即抠图</button>
-        <a id="btn-save" class="btn btn-ghost" download="rembg-cutout.png" aria-disabled="true">保存 PNG</a>
-      </div>
-    </section>
+      <section id="drop-zone" class="stage-canvas checkerboard">
+        <img id="preview-img" alt="抠图预览" hidden />
+        <div id="empty-hint" class="empty-hint">
+          <div class="empty-icon">✦</div>
+          <p>拖拽图片到此处，或点击下方「选择照片」开始离线抠图</p>
+        </div>
+      </section>
 
-    <section class="panel">
-      <div class="field">
-        <label for="model-select">推理引擎 / ONNX 模型</label>
-        <div class="model-row">
-          <select id="model-select">
-            <option value="builtin">内置极速算法（no_std 零依赖 · 5ms）</option>
-          </select>
-          <button id="btn-download" type="button" class="btn btn-primary btn-sm" hidden>下载模型</button>
-          <button id="btn-delete-model" type="button" class="btn btn-ghost btn-sm" hidden>清理</button>
-          <label class="btn btn-ghost btn-sm">
-            导入
-            <input id="onnx-input" type="file" accept=".onnx,application/octet-stream" hidden />
+      <footer class="ws-footer">
+        <div class="action-bar">
+          <label class="btn btn-primary">
+            选择照片
+            <input id="file-input" type="file" accept="image/*" hidden />
           </label>
+          <button id="btn-run" type="button" class="btn btn-secondary" disabled>重新抠图</button>
+          <a id="btn-save" class="btn btn-success" download="rembg-cutout.png" aria-disabled="true">保存 PNG</a>
         </div>
-        <div id="model-card" class="model-card">
-          <div class="model-card-row">
-            <span id="model-tier" class="pill">极速 · 5ms</span>
-            <span id="model-state-pill" class="pill pill-ok">内置就绪</span>
-          </div>
-          <p id="model-hint" class="meta">纯 Rust no_std 内置算法，零下载、适合纯色/棚拍背景</p>
-        </div>
-
-        <div class="quark-card">
-          <div class="model-card-row">
-            <strong>内网/离线模型包（夸克网盘）</strong>
-            <div class="quark-actions">
-              <button id="btn-copy-quark" type="button" class="btn btn-ghost btn-xs">复制链接</button>
-              <a class="btn btn-primary btn-xs" href="https://pan.quark.cn/s/8569d7adef0f" target="_blank" rel="noopener">打开网盘</a>
-            </div>
-          </div>
-          <p class="meta">内网无法连外网时：先从夸克网盘下载任意 .onnx（含 977 MB bria-rmbg）到手机，再点上方「导入」即可分块离线加载。</p>
-        </div>
-      </div>
-
-      <div id="classic-controls">
-        <div class="field">
-          <label for="mode-select">内置算法模式（未选 ONNX 时生效）</label>
-          <select id="mode-select">
-            <option value="auto_border">智能边缘去背（推荐 · 商品/证件）</option>
-            <option value="chroma_key">色键抠图（绿幕/纯色底）</option>
-            <option value="luma_key">亮底去白（白纸签名/印章）</option>
-          </select>
-        </div>
-
-        <div class="sliders">
-          <div class="field">
-            <label for="tol-range">背景容差：<strong id="tol-val">42</strong></label>
-            <input id="tol-range" type="range" min="5" max="160" value="42" />
-          </div>
-          <div class="field">
-            <label for="feather-range">边缘羽化：<strong id="feather-val">3</strong></label>
-            <input id="feather-range" type="range" min="0" max="10" value="3" />
-          </div>
-        </div>
-      </div>
-
-      <div class="field">
-        <span class="label-text">背景替换</span>
-        <div id="bg-chips" class="chips">
-          <button type="button" class="chip active" data-bg="transparent">透明 PNG</button>
-          <button type="button" class="chip" data-bg="#ffffff">电商纯白</button>
-          <button type="button" class="chip" data-bg="#438edb">证件蓝</button>
-          <button type="button" class="chip" data-bg="#d92b2b">证件红</button>
-        </div>
-      </div>
-
-      <div class="toggles">
-        <label class="toggle-item">
-          <input id="chk-square" type="checkbox" />
-          <span>1:1 电商方图（自动居中留白）</span>
-        </label>
-        <button id="btn-rotate" type="button" class="btn btn-ghost btn-sm">旋转 90° (<span id="rot-val">0</span>°)</button>
-      </div>
-    </section>
-
-    <p id="status-bar" class="status" role="status" aria-live="polite"></p>
-  </main>
+        <p id="status-bar" class="status-line" role="status" aria-live="polite"></p>
+      </footer>
+    </main>
+  </div>
   <script src="/app.js"></script>
 </body>
 </html>

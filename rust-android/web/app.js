@@ -27,6 +27,8 @@
   const btnDownload = $("btn-download");
   const btnDeleteModel = $("btn-delete-model");
   const btnCopyQuark = $("btn-copy-quark");
+  const btnTheme = $("btn-theme");
+  const dropZone = $("drop-zone");
   const onnxInput = $("onnx-input");
   const modelHint = $("model-hint");
   const modelTier = $("model-tier");
@@ -300,8 +302,7 @@
     }
   }
 
-  fileInput.addEventListener("change", (ev) => {
-    const file = ev.target.files && ev.target.files[0];
+  function handlePickedImage(file) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
@@ -313,7 +314,33 @@
       runCutout();
     };
     reader.readAsDataURL(file);
+  }
+
+  fileInput.addEventListener("change", (ev) => {
+    handlePickedImage(ev.target.files && ev.target.files[0]);
   });
+
+  if (btnTheme) {
+    btnTheme.addEventListener("click", () => {
+      document.documentElement.classList.toggle("dark");
+    });
+  }
+
+  if (dropZone) {
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("drag-over");
+    });
+    dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag-over"));
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("drag-over");
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file && file.type.startsWith("image/")) {
+        handlePickedImage(file);
+      }
+    });
+  }
 
   modelSelect.addEventListener("change", () => {
     state.modelId = modelSelect.value;

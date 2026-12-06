@@ -40,6 +40,21 @@ pub fn build_router(models_dir: PathBuf) -> ApiRouter {
     let h_run = Arc::clone(&hub);
 
     ApiRouter::new()
+        .get("/api/openui", || {
+            Ok(serde_json::json!({
+                "schema": "lilyco.openui/v1",
+                "app": APP_NAME,
+                "design_system": "kuake-studio-oklch",
+                "platforms": ["windows", "linux", "android"],
+                "actions": [
+                    { "id": "remove_bg", "method": "POST", "path": "/api/remove-bg" },
+                    { "id": "list_models", "method": "GET", "path": "/api/models" },
+                    { "id": "download_model", "method": "POST", "path": "/api/models/download" },
+                    { "id": "import_chunk", "method": "POST", "path": "/api/models/import-chunk" },
+                    { "id": "progress", "method": "GET", "path": "/api/progress" }
+                ]
+            }))
+        })
         .get("/api/modes", || Ok(codec::catalog()))
         .get("/api/models", move || Ok(h_list.list_models()))
         .get("/api/progress", move || Ok(h_prog.progress()))
