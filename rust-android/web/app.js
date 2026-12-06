@@ -488,6 +488,30 @@
   });
   btnSample.addEventListener("click", loadSampleAndRun);
   btnRun.addEventListener("click", runCutout);
+  function compressDataUrlToWebp(dataUrl, maxSide = 1400, quality = 0.86) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        if (!w || !h) { resolve(dataUrl); return; }
+        const scale = Math.max(w, h) > maxSide ? maxSide / Math.max(w, h) : 1;
+        const nw = Math.max(1, Math.round(w * scale));
+        const nh = Math.max(1, Math.round(h * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = nw;
+        canvas.height = nh;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) { resolve(dataUrl); return; }
+        ctx.drawImage(img, 0, 0, nw, nh);
+        const out = canvas.toDataURL("image/webp", quality);
+        resolve(out.startsWith("data:image/webp") ? out : dataUrl);
+      };
+      img.onerror = () => resolve(dataUrl);
+      img.src = dataUrl;
+    });
+  }
+
   if (btnPublishCard) {
     btnPublishCard.addEventListener("click", async () => {
       if (!state.resultDataUrl || state.busy) return;
@@ -516,11 +540,13 @@
         rotate_deg: Math.max(0, Math.min(270, Math.round(state.rotateDeg || 0))),
         ...(state.lastFgRatio !== null ? { fg_ratio_pct: state.lastFgRatio } : {}),
       };
+      setStatus("正在压缩为透明 WebP 并发布作品卡到 Cutout Pass…");
+      const compressedDataUrl = await compressDataUrlToWebp(state.resultDataUrl);
       const payloadJson = JSON.stringify({
         title: title.trim(),
         description: `由 Rembg Studio (${modelId}) 在 ${deviceModel} 离线抠图生成`,
         author_name: author.trim() || "lilyco42",
-        image_base64: state.resultDataUrl,
+        image_base64: compressedDataUrl,
         backdrop: "comic",
         model_id: modelId,
         device_model: deviceModel,
