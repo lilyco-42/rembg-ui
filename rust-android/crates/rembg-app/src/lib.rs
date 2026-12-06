@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lapk_runtime::{ApiRouter, StaticFile};
-use onnx::{ModelActionReq, ModelHub};
+use onnx::{ModelActionReq, ModelHub, ModelImportReq};
 
 pub const APP_NAME: &str = "Rembg Studio";
 
@@ -33,6 +33,7 @@ pub fn build_router(models_dir: PathBuf) -> ApiRouter {
     let hub = Arc::new(ModelHub::new(models_dir));
     let h_list = Arc::clone(&hub);
     let h_dl = Arc::clone(&hub);
+    let h_imp = Arc::clone(&hub);
     let h_del = Arc::clone(&hub);
     let h_run = Arc::clone(&hub);
 
@@ -41,6 +42,9 @@ pub fn build_router(models_dir: PathBuf) -> ApiRouter {
         .get("/api/models", move || Ok(h_list.list_models()))
         .post("/api/models/download", move |req: ModelActionReq| {
             h_dl.download_model(&req.model_id)
+        })
+        .post("/api/models/import", move |req: ModelImportReq| {
+            h_imp.import_model(req)
         })
         .post("/api/models/delete", move |req: ModelActionReq| {
             h_del.delete_model(&req.model_id)?;

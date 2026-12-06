@@ -49,6 +49,10 @@
           </select>
           <button id="btn-download" type="button" class="btn btn-primary btn-sm" hidden>下载模型</button>
           <button id="btn-delete-model" type="button" class="btn btn-ghost btn-sm" hidden>清理</button>
+          <label class="btn btn-ghost btn-sm">
+            导入
+            <input id="onnx-input" type="file" accept=".onnx,application/octet-stream" hidden />
+          </label>
         </div>
         <p id="model-hint" class="meta">支持纯 Rust ONNX 推理（u2netp / silueta / u2net / isnet / 自定义 .onnx）</p>
       </div>

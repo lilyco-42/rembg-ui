@@ -24,6 +24,7 @@
   const modelSelect = $("model-select");
   const btnDownload = $("btn-download");
   const btnDeleteModel = $("btn-delete-model");
+  const onnxInput = $("onnx-input");
   const modelHint = $("model-hint");
   const classicControls = $("classic-controls");
   const modeSelect = $("mode-select");
@@ -263,6 +264,40 @@
   });
   btnDownload.addEventListener("click", downloadCurrentModel);
   btnDeleteModel.addEventListener("click", deleteCurrentModel);
+  onnxInput.addEventListener("change", (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file || state.busy) return;
+    if (file.size > 11 * 1024 * 1024) {
+      setStatus("本地直接导入上限 11 MB，更大模型请点「下载模型」");
+      return;
+    }
+    const modelId = file.name.replace(/\.onnx$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_") || "custom";
+    const reader = new FileReader();
+    reader.onload = async () => {
+      state.busy = true;
+      renderPreview();
+      setStatus(`正在导入 ${file.name}…`);
+      try {
+        const res = await fetch("/api/models/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ model_id: modelId, onnx_base64: String(reader.result || "") }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+        state.modelId = data.id;
+        await loadModels();
+        setStatus(`已导入本地 ONNX 模型：${data.id}`);
+        state.busy = false;
+        await runCutout();
+      } catch (err) {
+        setStatus(`导入失败：${err.message || err}`);
+        state.busy = false;
+        renderPreview();
+      }
+    };
+    reader.readAsDataURL(file);
+  });
   btnSample.addEventListener("click", loadSampleAndRun);
   btnRun.addEventListener("click", runCutout);
   tabResult.addEventListener("click", () => { state.view = "result"; renderPreview(); });
