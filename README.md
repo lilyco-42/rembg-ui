@@ -24,6 +24,7 @@
 ## 下载与安装
 
 - [GitHub Releases：正式版本与安装包](https://github.com/lilyco-42/rembg-ui/releases)
+- **[纯 Rust 安卓版（`lapk` + ONNX Runtime）安装与使用教程](rust-android/README.md)** · [安卓最新 Release `android-lapk-v0.1.1`](https://github.com/lilyco-42/rembg-ui/releases/tag/android-lapk-v0.1.1) · [离线模型包（夸克网盘）](https://pan.quark.cn/s/8569d7adef0f)
 - [LYCO 多平台下载页面](https://lain42.top/downloads/rembg-ui/index.html)
 - [Windows、Linux、macOS、Android、iOS 下载说明](https://github.com/lilyco-42/rembg-ui/blob/feat/desktop-webgpu-inference-20261028/docs/RELEASE-DOWNLOADS.zh-CN.md)
 
