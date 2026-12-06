@@ -32,6 +32,7 @@ pub static ASSETS: &[StaticFile] = &[
 pub fn build_router(models_dir: PathBuf) -> ApiRouter {
     let hub = Arc::new(ModelHub::new(models_dir));
     let h_list = Arc::clone(&hub);
+    let h_prog = Arc::clone(&hub);
     let h_dl = Arc::clone(&hub);
     let h_imp = Arc::clone(&hub);
     let h_del = Arc::clone(&hub);
@@ -40,6 +41,7 @@ pub fn build_router(models_dir: PathBuf) -> ApiRouter {
     ApiRouter::new()
         .get("/api/modes", || Ok(codec::catalog()))
         .get("/api/models", move || Ok(h_list.list_models()))
+        .get("/api/progress", move || Ok(h_prog.progress()))
         .post("/api/models/download", move |req: ModelActionReq| {
             h_dl.download_model(&req.model_id)
         })

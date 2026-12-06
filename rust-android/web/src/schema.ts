@@ -34,9 +34,20 @@ export const ModelStatusSchema = z
     id: z.string().min(1),
     label: z.string().min(1),
     size_label: z.string().min(1),
+    specialty: z.string().min(1),
+    speed_tier: z.string().min(1),
     downloaded: z.boolean(),
     loaded: z.boolean(),
     size_bytes: z.number().int().nonnegative(),
+  })
+  .strict();
+
+export const ProgressSnapshotSchema = z
+  .object({
+    phase: z.enum(["idle", "downloading", "inferring"]),
+    label: z.string(),
+    percent: z.number().int().min(0).max(100),
+    detail: z.string(),
   })
   .strict();
 
