@@ -6,8 +6,8 @@ mod compose;
 mod cutout;
 mod types;
 
-pub use compose::process_rgba;
+pub use compose::{process_rgba, process_with_mask};
 pub use types::{
-    default_presets, parse_hex_rgb, CutoutMode, CutoutOpts, CutoutStats, PresetInfo, ProductOpts,
-    RembgError, RgbaImage,
+    default_presets, parse_hex_rgb, CutoutMode, CutoutOpts, CutoutStats, GrayMask, PresetInfo,
+    ProductOpts, RembgError, RgbaImage,
 };

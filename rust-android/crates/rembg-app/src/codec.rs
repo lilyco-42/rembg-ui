@@ -6,18 +6,23 @@ use base64::Engine;
 use image::imageops::FilterType;
 use image::{ColorType, ImageEncoder, RgbaImage as DynRgba};
 use rembg_core::{
-    default_presets, process_rgba, CutoutOpts, CutoutStats, PresetInfo, ProductOpts, RgbaImage,
+    default_presets, process_rgba, process_with_mask, CutoutOpts, CutoutStats, GrayMask,
+    PresetInfo, ProductOpts, RgbaImage,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::onnx::ModelHub;
 
 const MAX_DECODED_BYTES: usize = 12 * 1024 * 1024;
 const MOBILE_MAX_SIDE: u32 = 1600;
 
-/// 抠图请求 DTO（Rule of 4: 3 fields，零信任禁止未知字段）。
+/// 抠图请求 DTO（Rule of 4: 4 fields，零信任禁止未知字段）。
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveBgReq {
     pub image_base64: String,
+    #[serde(default)]
+    pub model_id: Option<String>,
     #[serde(default)]
     pub cutout: CutoutOpts,
     #[serde(default)]
@@ -30,7 +35,7 @@ pub struct RemoveBgResp {
     pub image_base64: String,
     pub stats: CutoutStats,
     pub elapsed_ms: u64,
-    pub engine: &'static str,
+    pub engine: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -76,7 +81,7 @@ pub fn catalog() -> ModeCatalog {
     }
 }
 
-pub fn handle_remove_bg(req: RemoveBgReq) -> Result<RemoveBgResp, String> {
+pub fn handle_remove_bg(req: RemoveBgReq, hub: &ModelHub) -> Result<RemoveBgResp, String> {
     let started = Instant::now();
     let b64 = req
         .image_base64
@@ -99,18 +104,35 @@ pub fn handle_remove_bg(req: RemoveBgReq) -> Result<RemoveBgResp, String> {
         dyn_img = dyn_img.resize(MOBILE_MAX_SIDE, MOBILE_MAX_SIDE, FilterType::Triangle);
     }
     let rgba = dyn_img.to_rgba8();
-    let core_img =
-        RgbaImage::new(rgba.width(), rgba.height(), rgba.into_raw()).map_err(|e| e.to_string())?;
 
-    let (out, stats) =
-        process_rgba(core_img, &req.cutout, &req.product).map_err(|e| e.to_string())?;
+    let model_id = req
+        .model_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && *s != "builtin");
+
+    let (out, stats, engine) = if let Some(mid) = model_id {
+        let (mw, mh, mask_bytes) = hub.infer_mask(mid, &rgba)?;
+        let mask = GrayMask::new(mw, mh, &mask_bytes).map_err(|e| e.to_string())?;
+        let core_img = RgbaImage::new(rgba.width(), rgba.height(), rgba.into_raw())
+            .map_err(|e| e.to_string())?;
+        let (o, st) =
+            process_with_mask(core_img, &mask, &req.product).map_err(|e| e.to_string())?;
+        (o, st, format!("tract-onnx/{mid}"))
+    } else {
+        let core_img = RgbaImage::new(rgba.width(), rgba.height(), rgba.into_raw())
+            .map_err(|e| e.to_string())?;
+        let (o, st) =
+            process_rgba(core_img, &req.cutout, &req.product).map_err(|e| e.to_string())?;
+        (o, st, "rembg-core/no_std".to_string())
+    };
     let png_bytes = encode_png(out.width, out.height, &out.pixels)?;
 
     Ok(RemoveBgResp {
         image_base64: format!("data:image/png;base64,{}", STANDARD.encode(png_bytes)),
         stats,
         elapsed_ms: started.elapsed().as_millis() as u64,
-        engine: "rembg-core/no_std",
+        engine,
     })
 }
 
@@ -163,8 +185,10 @@ mod tests {
     #[test]
     fn sample_roundtrip_remove_bg_succeeds() {
         let sample = generate_sample_png().expect("sample");
+        let hub = ModelHub::new(std::env::temp_dir().join("rembg-test-codec"));
         let req = RemoveBgReq {
             image_base64: sample.image_base64,
+            model_id: None,
             cutout: CutoutOpts::default(),
             product: ProductOpts {
                 square: true,
@@ -173,7 +197,7 @@ mod tests {
                 bg_hex: "transparent".into(),
             },
         };
-        let resp = handle_remove_bg(req).expect("remove bg");
+        let resp = handle_remove_bg(req, &hub).expect("remove bg");
         assert!(resp.image_base64.starts_with("data:image/png;base64,"));
         assert_eq!(resp.stats.width, resp.stats.height);
         assert!(resp.stats.fg_pixels > 1000);

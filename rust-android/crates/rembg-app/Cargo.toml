@@ -20,6 +20,8 @@ lapk-runtime = { workspace = true }
 rembg-core = { workspace = true }
 serde = { workspace = true, features = ["std"] }
 serde_json = { workspace = true, features = ["std"] }
+tract-onnx = { workspace = true }
+ureq = { workspace = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = { workspace = true }

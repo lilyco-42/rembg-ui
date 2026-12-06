@@ -184,6 +184,33 @@ impl RgbaImage {
     }
 }
 
+/// 单通道灰度 Alpha 掩码（3 fields，供 ONNX 推理输出回填至原图）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GrayMask<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub data: &'a [u8],
+}
+
+impl<'a> GrayMask<'a> {
+    pub fn new(width: u32, height: u32, data: &'a [u8]) -> Result<Self, RembgError> {
+        if width == 0 || height == 0 || width > MAX_DIMENSION || height > MAX_DIMENSION {
+            return Err(RembgError::InvalidDimensions);
+        }
+        let expected = (width as usize)
+            .checked_mul(height as usize)
+            .ok_or(RembgError::InvalidDimensions)?;
+        if data.len() != expected {
+            return Err(RembgError::BufferLengthMismatch);
+        }
+        Ok(Self {
+            width,
+            height,
+            data,
+        })
+    }
+}
+
 /// 处理结果统计（Rule of 4: 4 fields）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CutoutStats {
