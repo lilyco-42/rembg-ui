@@ -30,6 +30,17 @@
           <p>选择相册照片，或点右上角「示例图」立即体验纯 Rust 离线抠图</p>
         </div>
       </div>
+      <div id="progress-box" class="progress-box" hidden>
+        <div class="progress-head">
+          <strong id="progress-label">处理中…</strong>
+          <span id="progress-pct" class="progress-pct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progress-fill" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <p id="progress-detail" class="meta">准备中…</p>
+      </div>
+
       <div class="action-row">
         <label class="btn btn-primary file-btn">
           选择照片
@@ -54,7 +65,13 @@
             <input id="onnx-input" type="file" accept=".onnx,application/octet-stream" hidden />
           </label>
         </div>
-        <p id="model-hint" class="meta">支持纯 Rust ONNX 推理（u2netp / silueta / u2net / isnet / 自定义 .onnx）</p>
+        <div id="model-card" class="model-card">
+          <div class="model-card-row">
+            <span id="model-tier" class="pill">极速 · 5ms</span>
+            <span id="model-state-pill" class="pill pill-ok">内置就绪</span>
+          </div>
+          <p id="model-hint" class="meta">纯 Rust no_std 内置算法，零下载、适合纯色/棚拍背景</p>
+        </div>
       </div>
 
       <div id="classic-controls">

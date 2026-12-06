@@ -8,6 +8,8 @@
     busy: false,
     models: [],
     modelId: "builtin",
+    pollTimer: null,
+    taskStartMs: 0,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -26,6 +28,13 @@
   const btnDeleteModel = $("btn-delete-model");
   const onnxInput = $("onnx-input");
   const modelHint = $("model-hint");
+  const modelTier = $("model-tier");
+  const modelStatePill = $("model-state-pill");
+  const progressBox = $("progress-box");
+  const progressLabel = $("progress-label");
+  const progressPct = $("progress-pct");
+  const progressFill = $("progress-fill");
+  const progressDetail = $("progress-detail");
   const classicControls = $("classic-controls");
   const modeSelect = $("mode-select");
   const tolRange = $("tol-range");
@@ -45,6 +54,42 @@
     return state.models.find((m) => m.id === state.modelId) || null;
   }
 
+  function startProgressPoll(fallbackLabel) {
+    stopProgressPoll();
+    state.taskStartMs = Date.now();
+    progressBox.hidden = false;
+    progressLabel.textContent = fallbackLabel;
+    progressPct.textContent = "5%";
+    progressFill.style.width = "5%";
+    progressDetail.textContent = "正在启动任务…";
+
+    state.pollTimer = setInterval(async () => {
+      try {
+        const res = await fetch("/api/progress");
+        const p = await res.json();
+        const elapsed = ((Date.now() - state.taskStartMs) / 1000).toFixed(1);
+        if (p && p.phase && p.phase !== "idle") {
+          progressLabel.textContent = p.label || fallbackLabel;
+          progressPct.textContent = `${p.percent}%`;
+          progressFill.style.width = `${Math.max(4, p.percent)}%`;
+          progressDetail.textContent = `${p.detail} · 已耗时 ${elapsed}s`;
+        } else {
+          progressDetail.textContent = `处理中… 已耗时 ${elapsed}s`;
+        }
+      } catch {
+        // 忽略瞬时轮询错误
+      }
+    }, 300);
+  }
+
+  function stopProgressPoll() {
+    if (state.pollTimer) {
+      clearInterval(state.pollTimer);
+      state.pollTimer = null;
+    }
+    progressBox.hidden = true;
+  }
+
   function renderModelControls() {
     const m = currentModel();
     const isBuiltin = !m;
@@ -54,12 +99,21 @@
     btnDownload.disabled = state.busy;
     btnDeleteModel.disabled = state.busy;
     if (isBuiltin) {
-      modelHint.textContent = "纯 Rust no_std 内置算法，零下载、5ms 极速响应";
+      modelTier.textContent = "极速 (~5ms) · 零依赖 no_std";
+      modelStatePill.textContent = "内置就绪";
+      modelStatePill.className = "pill pill-ok";
+      modelHint.textContent = "擅长纯色/棚拍背景、证件底色与白纸签名；复杂实景请切换下方 AI 模型";
     } else if (m.downloaded) {
       const mb = (m.size_bytes / (1024 * 1024)).toFixed(1);
-      modelHint.textContent = `ONNX 模型已就绪 (${mb} MB)，离线可用 · tract-onnx 纯 Rust 推理`;
+      modelTier.textContent = m.speed_tier || "ONNX Runtime";
+      modelStatePill.textContent = m.loaded ? `已驻留内存 (${mb} MB)` : `已下载 (${mb} MB)`;
+      modelStatePill.className = "pill pill-ok";
+      modelHint.textContent = `擅长：${m.specialty || "通用 AI 抠图"}`;
     } else {
-      modelHint.textContent = `需先下载 ${m.size_label} 到手机本地缓存，下载后永久离线运行`;
+      modelTier.textContent = m.speed_tier || "ONNX Runtime";
+      modelStatePill.textContent = `未下载 · ${m.size_label}`;
+      modelStatePill.className = "pill pill-warn";
+      modelHint.textContent = `擅长：${m.specialty || "通用 AI 抠图"}（下载后永久离线运行）`;
     }
   }
 
@@ -129,7 +183,8 @@
     if (!m || state.busy) return;
     state.busy = true;
     renderPreview();
-    setStatus(`正在下载 ${m.id}.onnx (${m.size_label})，请保持网络畅通…`);
+    startProgressPoll(`正在下载 ${m.id}.onnx (${m.size_label})`);
+    setStatus(`正在下载 ${m.id}.onnx (${m.size_label})…`);
     try {
       const res = await fetch("/api/models/download", {
         method: "POST",
@@ -140,11 +195,13 @@
       if (!res.ok) {
         throw new Error(data.message || `HTTP ${res.status}`);
       }
+      stopProgressPoll();
       await loadModels();
       setStatus(`模型 ${m.id} 下载完成，正在使用 ONNX 引擎抠图…`);
       state.busy = false;
       await runCutout();
     } catch (err) {
+      stopProgressPoll();
       setStatus(`模型下载失败：${err.message || err}`);
       state.busy = false;
       renderPreview();
@@ -185,7 +242,8 @@
     }
     state.busy = true;
     renderPreview();
-    setStatus(m ? `ONNX (${m.id}) 推理中，首次加载需几秒…` : "纯 Rust no_std 引擎抠图中…");
+    startProgressPoll(m ? `AI 推理中 (${m.id})` : "纯 Rust no_std 抠图中");
+    setStatus(m ? `ONNX (${m.id}) 推理中…` : "纯 Rust no_std 引擎抠图中…");
     try {
       const payload = {
         image_base64: state.origDataUrl,
@@ -216,9 +274,11 @@
       state.view = "result";
       stageMeta.textContent = `${data.stats.width}×${data.stats.height} · 主体 ${data.stats.fg_ratio_pct}% · ${data.elapsed_ms}ms`;
       setStatus(`完成：${data.engine}，耗时 ${data.elapsed_ms} ms`);
+      await loadModels();
     } catch (err) {
       setStatus(`抠图失败：${err.message || err}`);
     } finally {
+      stopProgressPoll();
       state.busy = false;
       renderPreview();
     }

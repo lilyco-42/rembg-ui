@@ -1,4 +1,5 @@
 target/
 dist/
 .lapk/
+jniLibs/
 web/node_modules/

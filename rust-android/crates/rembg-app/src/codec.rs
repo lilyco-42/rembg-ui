@@ -118,7 +118,7 @@ pub fn handle_remove_bg(req: RemoveBgReq, hub: &ModelHub) -> Result<RemoveBgResp
             .map_err(|e| e.to_string())?;
         let (o, st) =
             process_with_mask(core_img, &mask, &req.product).map_err(|e| e.to_string())?;
-        (o, st, format!("tract-onnx/{mid}"))
+        (o, st, format!("ort/{mid}"))
     } else {
         let core_img = RgbaImage::new(rgba.width(), rgba.height(), rgba.into_raw())
             .map_err(|e| e.to_string())?;
