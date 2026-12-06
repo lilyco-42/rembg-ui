@@ -26,6 +26,7 @@
   const modelSelect = $("model-select");
   const btnDownload = $("btn-download");
   const btnDeleteModel = $("btn-delete-model");
+  const btnCopyQuark = $("btn-copy-quark");
   const onnxInput = $("onnx-input");
   const modelHint = $("model-hint");
   const modelTier = $("model-tier");
@@ -322,41 +323,73 @@
       runCutout();
     }
   });
+  function readBlobAsDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("读取本地文件分块失败"));
+      reader.readAsDataURL(blob);
+    });
+  }
+
   btnDownload.addEventListener("click", downloadCurrentModel);
   btnDeleteModel.addEventListener("click", deleteCurrentModel);
-  onnxInput.addEventListener("change", (ev) => {
+  if (btnCopyQuark) {
+    btnCopyQuark.addEventListener("click", async () => {
+      const url = "https://pan.quark.cn/s/8569d7adef0f";
+      try {
+        await navigator.clipboard.writeText(url);
+        setStatus("已复制夸克网盘模型包链接：" + url);
+      } catch {
+        setStatus("夸克网盘链接：" + url);
+      }
+    });
+  }
+  onnxInput.addEventListener("change", async (ev) => {
     const file = ev.target.files && ev.target.files[0];
     if (!file || state.busy) return;
-    if (file.size > 11 * 1024 * 1024) {
-      setStatus("本地直接导入上限 11 MB，更大模型请点「下载模型」");
-      return;
-    }
     const modelId = file.name.replace(/\.onnx$/i, "").replace(/[^a-zA-Z0-9_-]/g, "_") || "custom";
-    const reader = new FileReader();
-    reader.onload = async () => {
-      state.busy = true;
-      renderPreview();
-      setStatus(`正在导入 ${file.name}…`);
-      try {
-        const res = await fetch("/api/models/import", {
+    const chunkSize = 4 * 1024 * 1024;
+    const totalChunks = Math.max(1, Math.ceil(file.size / chunkSize));
+    const totalMb = (file.size / (1024 * 1024)).toFixed(1);
+
+    state.busy = true;
+    renderPreview();
+    startProgressPoll(`正在导入 ${file.name} (${totalMb} MB)`);
+    setStatus(`正在分块导入 ${file.name}（共 ${totalChunks} 块）…`);
+    try {
+      let lastData = null;
+      for (let i = 0; i < totalChunks; i++) {
+        const slice = file.slice(i * chunkSize, Math.min(file.size, (i + 1) * chunkSize));
+        const dataUrl = await readBlobAsDataUrl(slice);
+        const res = await fetch("/api/models/import-chunk", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ model_id: modelId, onnx_base64: String(reader.result || "") }),
+          body: JSON.stringify({
+            model_id: modelId,
+            chunk_index: i,
+            total_chunks: totalChunks,
+            data_base64: dataUrl,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
-        state.modelId = data.id;
-        await loadModels();
-        setStatus(`已导入本地 ONNX 模型：${data.id}`);
-        state.busy = false;
-        await runCutout();
-      } catch (err) {
-        setStatus(`导入失败：${err.message || err}`);
-        state.busy = false;
-        renderPreview();
+        lastData = data;
       }
-    };
-    reader.readAsDataURL(file);
+      stopProgressPoll();
+      state.modelId = lastData ? lastData.id : modelId;
+      await loadModels();
+      setStatus(`已导入本地 ONNX 模型：${state.modelId} (${totalMb} MB)`);
+      state.busy = false;
+      await runCutout();
+    } catch (err) {
+      stopProgressPoll();
+      setStatus(`导入失败：${err.message || err}`);
+      state.busy = false;
+      renderPreview();
+    } finally {
+      onnxInput.value = "";
+    }
   });
   btnSample.addEventListener("click", loadSampleAndRun);
   btnRun.addEventListener("click", runCutout);

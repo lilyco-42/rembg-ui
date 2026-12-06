@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use lapk_runtime::{ApiRouter, StaticFile};
-use onnx::{ModelActionReq, ModelHub, ModelImportReq};
+use onnx::{ModelActionReq, ModelHub, ModelImportChunkReq, ModelImportReq};
 
 pub const APP_NAME: &str = "Rembg Studio";
 
@@ -35,6 +35,7 @@ pub fn build_router(models_dir: PathBuf) -> ApiRouter {
     let h_prog = Arc::clone(&hub);
     let h_dl = Arc::clone(&hub);
     let h_imp = Arc::clone(&hub);
+    let h_chunk = Arc::clone(&hub);
     let h_del = Arc::clone(&hub);
     let h_run = Arc::clone(&hub);
 
@@ -48,6 +49,10 @@ pub fn build_router(models_dir: PathBuf) -> ApiRouter {
         .post("/api/models/import", move |req: ModelImportReq| {
             h_imp.import_model(req)
         })
+        .post(
+            "/api/models/import-chunk",
+            move |req: ModelImportChunkReq| h_chunk.import_chunk(req),
+        )
         .post("/api/models/delete", move |req: ModelActionReq| {
             h_del.delete_model(&req.model_id)?;
             Ok(serde_json::json!({ "ok": true, "model_id": req.model_id }))
