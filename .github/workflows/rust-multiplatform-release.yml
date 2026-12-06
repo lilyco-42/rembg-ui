@@ -26,12 +26,11 @@ jobs:
       - name: Fetch official ONNX Runtime 1.22.0 Windows DLL & package ZIP
         shell: pwsh
         run: |
-          $ortUrl = "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip"
-          Invoke-WebRequest -Uri $ortUrl -OutFile ort-win.zip
-          Expand-Archive -Path ort-win.zip -DestinationPath ort-win -Force
+          $ortUrl = "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.22.0/onnxruntime-1.22.0.jar"
+          Invoke-WebRequest -Uri $ortUrl -OutFile ort-jvm.zip
           New-Item -ItemType Directory -Force -Path dist-win | Out-Null
           Copy-Item rust-android/target/release/rembg-desktop.exe dist-win/rembg-studio.exe
-          Copy-Item ort-win/onnxruntime-win-x64-1.22.0/lib/onnxruntime.dll dist-win/onnxruntime.dll
+          python -c 'import zipfile, pathlib; z=zipfile.ZipFile("ort-jvm.zip"); pathlib.Path("dist-win/onnxruntime.dll").write_bytes(z.read("ai/onnxruntime/native/win-x64/onnxruntime.dll"))'
           Copy-Item rust-android/README.md dist-win/README.md
           Compress-Archive -Path dist-win/* -DestinationPath rembg-studio-windows-x86_64.zip -Force
       - uses: actions/upload-artifact@v4
@@ -49,11 +48,10 @@ jobs:
         run: cargo build --release --bin rembg-desktop
       - name: Fetch official ONNX Runtime 1.22.0 Linux .so & package tar.gz
         run: |
-          curl -fSL "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-1.22.0.tgz" -o ort-linux.tgz
-          tar -xzf ort-linux.tgz
+          curl -fSL "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime/1.22.0/onnxruntime-1.22.0.jar" -o ort-jvm.jar
           mkdir -p dist-linux
           cp rust-android/target/release/rembg-desktop dist-linux/rembg-studio
-          cp onnxruntime-linux-x64-1.22.0/lib/libonnxruntime.so.1.22.0 dist-linux/libonnxruntime.so
+          python3 -c 'import zipfile, pathlib; z=zipfile.ZipFile("ort-jvm.jar"); pathlib.Path("dist-linux/libonnxruntime.so").write_bytes(z.read("ai/onnxruntime/native/linux-x64/libonnxruntime.so"))'
           cp rust-android/README.md dist-linux/README.md
           tar -czf rembg-studio-linux-x86_64.tar.gz -C dist-linux .
       - uses: actions/upload-artifact@v4
@@ -82,7 +80,7 @@ jobs:
         run: |
           lapk build --config lapk.toml --release --abi arm64-v8a
           mv dist/rembg-studio.apk dist/rembg-studio-arm64.apk
-          lapk build --config lapk.toml --release --abi x86_64
+          lapk build --config lapk.toml --release --abi x86-64
           mv dist/rembg-studio.apk dist/rembg-studio-x86_64.apk
       - uses: actions/upload-artifact@v4
         with:
