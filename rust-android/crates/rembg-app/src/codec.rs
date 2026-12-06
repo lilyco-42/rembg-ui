@@ -3,6 +3,7 @@ use std::time::Instant;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
+use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
 use image::imageops::FilterType;
 use image::{ColorType, ImageEncoder, RgbaImage as DynRgba};
 use rembg_core::{
@@ -171,8 +172,11 @@ pub fn generate_sample_png() -> Result<SampleResp, String> {
 }
 
 fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
-    let mut buf = Cursor::new(Vec::new());
-    image::codecs::png::PngEncoder::new(&mut buf)
+    let cap = (width as usize)
+        .saturating_mul(height as usize)
+        .min(4 * 1024 * 1024);
+    let mut buf = Cursor::new(Vec::with_capacity(cap));
+    PngEncoder::new_with_quality(&mut buf, CompressionType::Fast, PngFilter::Sub)
         .write_image(rgba, width, height, ColorType::Rgba8.into())
         .map_err(|e| format!("PNG 编码失败: {e}"))?;
     Ok(buf.into_inner())

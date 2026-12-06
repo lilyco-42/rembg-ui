@@ -32,6 +32,7 @@ export const RemoveBgReqSchema = z
 export const ModelStatusSchema = z
   .object({
     id: z.string().min(1),
+    group: z.string().min(1),
     label: z.string().min(1),
     size_label: z.string().min(1),
     specialty: z.string().min(1),

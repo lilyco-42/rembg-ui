@@ -102,7 +102,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release create "$TAG" release-assets/* \
+          gh release create "$TAG" release-assets/* -R "${{ github.repository }}" \
             --title "Rembg Studio · Windows / Linux / Android 三端正式版 ($TAG)" \
             --latest \
             --notes "### 三端安装包（纯 Rust + Lilyco OpenUI + ONNX Runtime 1.22）
