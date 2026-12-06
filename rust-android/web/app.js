@@ -57,7 +57,7 @@
       modelHint.textContent = "纯 Rust no_std 内置算法，零下载、5ms 极速响应";
     } else if (m.downloaded) {
       const mb = (m.size_bytes / (1024 * 1024)).toFixed(1);
-      modelHint.textContent = `ONNX 模型已就绪 (${mb} MB)，离线可用 · tract-onnx 纯 Rust 推理`;
+      modelHint.textContent = `ONNX 模型已就绪 (${mb} MB)，离线可用 · ONNX Runtime (ort)`;
     } else {
       modelHint.textContent = `需先下载 ${m.size_label} 到手机本地缓存，下载后永久离线运行`;
     }

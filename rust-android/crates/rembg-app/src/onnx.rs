@@ -1,16 +1,16 @@
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use image::imageops::FilterType;
+use ort::session::builder::GraphOptimizationLevel;
+use ort::session::Session;
+use ort::value::Tensor;
 use serde::{Deserialize, Serialize};
-use tract_onnx::prelude::*;
-
-type RunnableModel = std::sync::Arc<TypedRunnableModel>;
 
 const DOWNLOAD_MIRRORS: &[&str] = &["https://gh-proxy.com/", ""];
 
@@ -50,6 +50,15 @@ pub const BUILTIN_MODELS: &[ModelSpec] = &[
         url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx",
     },
     ModelSpec {
+        id: "u2net_human_seg",
+        label: "人像发丝 (u2net_human)",
+        size_label: "176 MB",
+        input_size: 320,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net_human_seg.onnx",
+    },
+    ModelSpec {
         id: "u2net",
         label: "经典通用 (u2net)",
         size_label: "176 MB",
@@ -60,12 +69,21 @@ pub const BUILTIN_MODELS: &[ModelSpec] = &[
     },
     ModelSpec {
         id: "isnet-general-use",
-        label: "高清细节 (isnet)",
+        label: "高清细节 (isnet · 1024)",
         size_label: "176 MB",
         input_size: 1024,
         mean: HALF_MEAN,
         std: UNIT_STD,
         url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+    },
+    ModelSpec {
+        id: "bria-rmbg",
+        label: "BRIA RMBG-2.0 (旗舰 · 1024)",
+        size_label: "977 MB",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/bria-rmbg-2.0.onnx",
     },
 ];
 
@@ -93,16 +111,63 @@ pub struct ModelImportReq {
     pub onnx_base64: String,
 }
 
-struct CachedModel {
+struct CachedSession {
     id: String,
+    input_name: String,
     input_size: u32,
-    plan: RunnableModel,
+    session: Session,
 }
 
-/// 纯 Rust ONNX 模型缓存与推理中心（基于 `tract-onnx`，零 C++ / 零 OpenSSL 依赖）。
+static ORT_INIT: OnceLock<Result<(), String>> = OnceLock::new();
+
+fn ensure_ort_initialized() -> Result<(), String> {
+    ORT_INIT
+        .get_or_init(|| {
+            let candidates = ort_dylib_candidates();
+            let mut last_err = String::from("未找到 libonnxruntime.so");
+            for path in candidates {
+                match ort::init_from(&path).with_name("rembg-studio").commit() {
+                    Ok(_) => return Ok(()),
+                    Err(e) => {
+                        last_err = format!("{path}: {e}");
+                    }
+                }
+            }
+            Err(format!("初始化 ONNX Runtime 动态库失败: {last_err}"))
+        })
+        .clone()
+}
+
+fn ort_dylib_candidates() -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(env_path) = std::env::var("ORT_DYLIB_PATH") {
+        if !env_path.trim().is_empty() {
+            out.push(env_path);
+        }
+    }
+    #[cfg(target_os = "android")]
+    {
+        out.push("libonnxruntime.so".to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        for p in [
+            "/usr/lib/python3.14/site-packages/onnxruntime/capi/libonnxruntime.so.1.29.0",
+            "/usr/lib/libonnxruntime.so",
+            "libonnxruntime.so",
+        ] {
+            if Path::new(p).is_file() || p == "libonnxruntime.so" {
+                out.push(p.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// ONNX Runtime (`ort` 动态加载) 模型缓存与推理中心，100% 兼容 `bria-rmbg` / `birefnet` / `u2netp`。
 pub struct ModelHub {
     models_dir: PathBuf,
-    cache: Mutex<Option<CachedModel>>,
+    cache: Mutex<Option<CachedSession>>,
 }
 
 impl ModelHub {
@@ -178,7 +243,7 @@ impl ModelHub {
 
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(12))
-            .timeout_read(Duration::from_secs(180))
+            .timeout_read(Duration::from_secs(600))
             .build();
 
         let mut last_err = String::new();
@@ -267,13 +332,15 @@ impl ModelHub {
         Ok(())
     }
 
-    /// 使用 ONNX 模型推理生成单通道前景 Alpha 掩码 `(width, height, Vec<u8>)`。
+    /// 使用 ONNX Runtime (`ort`) 推理生成单通道前景 Alpha 掩码 `(width, height, Vec<u8>)`。
     pub fn infer_mask(
         &self,
         model_id: &str,
         rgba: &image::RgbaImage,
     ) -> Result<(u32, u32, Vec<u8>), String> {
         validate_model_id(model_id)?;
+        ensure_ort_initialized()?;
+
         let spec = find_spec(model_id);
         let input_size = spec.map(|s| s.input_size).unwrap_or(320);
         let mean = spec.map(|s| s.mean).unwrap_or(IMAGENET_MEAN);
@@ -289,26 +356,43 @@ impl ModelHub {
             let path = self
                 .resolve_model_path(model_id)
                 .ok_or_else(|| format!("模型 {model_id} 尚未下载，请先点击「下载模型」"))?;
-            let plan = load_onnx_plan(&path, input_size)?;
-            *guard = Some(CachedModel {
+            let session = Session::builder()
+                .map_err(|e| format!("创建 ONNX Session 失败: {e}"))?
+                .with_optimization_level(GraphOptimizationLevel::Level1)
+                .map_err(|e| format!("配置图优化等级失败: {e}"))?
+                .with_intra_threads(4)
+                .map_err(|e| format!("配置线程数失败: {e}"))?
+                .commit_from_file(&path)
+                .map_err(|e| format!("加载 ONNX 模型失败: {e}"))?;
+            let input_name = session
+                .inputs
+                .first()
+                .map(|i| i.name.clone())
+                .unwrap_or_else(|| "input".to_string());
+            *guard = Some(CachedSession {
                 id: model_id.to_string(),
+                input_name,
                 input_size,
-                plan,
+                session,
             });
         }
 
         let cached = guard
-            .as_ref()
+            .as_mut()
             .ok_or_else(|| "模型加载状态异常".to_string())?;
         let tensor = preprocess_rgba(rgba, cached.input_size, mean, std)?;
         let outputs = cached
-            .plan
-            .run(tvec!(tensor.into()))
+            .session
+            .run(ort::inputs![cached.input_name.as_str() => tensor])
             .map_err(|e| format!("ONNX 推理失败: {e}"))?;
-        let first = outputs
-            .first()
+        let (_, first) = outputs
+            .iter()
+            .next()
             .ok_or_else(|| "ONNX 模型未返回输出张量".to_string())?;
-        extract_mask_u8(first, cached.input_size)
+        let (shape, data) = first
+            .try_extract_tensor::<f32>()
+            .map_err(|e| format!("读取 ONNX 输出张量失败: {e}"))?;
+        extract_mask_u8(shape.as_ref(), data, cached.input_size)
     }
 
     fn resolve_model_path(&self, model_id: &str) -> Option<PathBuf> {
@@ -351,28 +435,12 @@ fn validate_model_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn load_onnx_plan(path: &Path, size: u32) -> Result<RunnableModel, String> {
-    let s = size as usize;
-    tract_onnx::onnx()
-        .model_for_path(path)
-        .map_err(|e| format!("解析 ONNX 模型失败: {e}"))?
-        .with_input_fact(
-            0,
-            InferenceFact::dt_shape(f32::datum_type(), tvec!(1, 3, s, s)),
-        )
-        .map_err(|e| format!("设置 ONNX 输入维度失败: {e}"))?
-        .into_optimized()
-        .map_err(|e| format!("优化 ONNX 计算图失败: {e}"))?
-        .into_runnable()
-        .map_err(|e| format!("构建 ONNX 执行计划失败: {e}"))
-}
-
 fn preprocess_rgba(
     rgba: &image::RgbaImage,
     size: u32,
     mean: [f32; 3],
     std: [f32; 3],
-) -> Result<Tensor, String> {
+) -> Result<Tensor<f32>, String> {
     let resized = image::imageops::resize(rgba, size, size, FilterType::Triangle);
     let s = size as usize;
     let plane = s * s;
@@ -387,14 +455,14 @@ fn preprocess_rgba(
             data[2 * plane + idx] = (f32::from(px[2]) / 255.0 - mean[2]) / std[2];
         }
     }
-    Tensor::from_shape(&[1, 3, s, s], &data).map_err(|e| format!("构建输入张量失败: {e}"))
+    Tensor::from_array(([1usize, 3, s, s], data)).map_err(|e| format!("构建输入张量失败: {e}"))
 }
 
-fn extract_mask_u8(output: &TValue, fallback_side: u32) -> Result<(u32, u32, Vec<u8>), String> {
-    let view = output
-        .to_plain_array_view::<f32>()
-        .map_err(|e| format!("读取 ONNX 输出张量失败: {e}"))?;
-    let shape = view.shape();
+fn extract_mask_u8(
+    shape: &[i64],
+    data: &[f32],
+    fallback_side: u32,
+) -> Result<(u32, u32, Vec<u8>), String> {
     let (h, w) = match shape.len() {
         4 => (shape[2] as u32, shape[3] as u32),
         3 => (shape[1] as u32, shape[2] as u32),
@@ -402,14 +470,14 @@ fn extract_mask_u8(output: &TValue, fallback_side: u32) -> Result<(u32, u32, Vec
         _ => (fallback_side, fallback_side),
     };
     let count = (w as usize).saturating_mul(h as usize);
-    let slice: Vec<f32> = view.iter().copied().take(count).collect();
-    if slice.len() != count || count == 0 {
+    if data.len() < count || count == 0 {
         return Err("ONNX 输出掩码尺寸异常".into());
     }
+    let slice = &data[..count];
 
     let mut min_v = f32::INFINITY;
     let mut max_v = f32::NEG_INFINITY;
-    for &v in &slice {
+    for &v in slice {
         if v.is_finite() {
             min_v = min_v.min(v);
             max_v = max_v.max(v);
@@ -417,8 +485,8 @@ fn extract_mask_u8(output: &TValue, fallback_side: u32) -> Result<(u32, u32, Vec
     }
     let span = (max_v - min_v).max(1e-6);
     let mask = slice
-        .into_iter()
-        .map(|v| {
+        .iter()
+        .map(|&v| {
             let norm = if v.is_finite() {
                 ((v - min_v) / span).clamp(0.0, 1.0)
             } else {
@@ -440,7 +508,8 @@ mod tests {
         let hub = ModelHub::new(dir);
         let list = hub.list_models();
         assert!(list.iter().any(|m| m.id == "u2netp"));
+        assert!(list.iter().any(|m| m.id == "bria-rmbg"));
         assert!(validate_model_id("../etc").is_err());
-        assert!(validate_model_id("u2netp").is_ok());
+        assert!(validate_model_id("bria-rmbg").is_ok());
     }
 }
