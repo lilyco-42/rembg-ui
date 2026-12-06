@@ -42,22 +42,36 @@
 
     <section class="panel">
       <div class="field">
-        <label for="mode-select">抠图算法（no_std 纯 Rust）</label>
-        <select id="mode-select">
-          <option value="auto_border">智能边缘去背（推荐 · 商品/证件）</option>
-          <option value="chroma_key">色键抠图（绿幕/纯色底）</option>
-          <option value="luma_key">亮底去白（白纸签名/印章）</option>
-        </select>
+        <label for="model-select">推理引擎 / ONNX 模型</label>
+        <div class="model-row">
+          <select id="model-select">
+            <option value="builtin">内置极速算法（no_std 零依赖 · 5ms）</option>
+          </select>
+          <button id="btn-download" type="button" class="btn btn-primary btn-sm" hidden>下载模型</button>
+          <button id="btn-delete-model" type="button" class="btn btn-ghost btn-sm" hidden>清理</button>
+        </div>
+        <p id="model-hint" class="meta">支持纯 Rust ONNX 推理（u2netp / silueta / u2net / isnet / 自定义 .onnx）</p>
       </div>
 
-      <div class="sliders">
+      <div id="classic-controls">
         <div class="field">
-          <label for="tol-range">背景容差：<strong id="tol-val">42</strong></label>
-          <input id="tol-range" type="range" min="5" max="160" value="42" />
+          <label for="mode-select">内置算法模式（未选 ONNX 时生效）</label>
+          <select id="mode-select">
+            <option value="auto_border">智能边缘去背（推荐 · 商品/证件）</option>
+            <option value="chroma_key">色键抠图（绿幕/纯色底）</option>
+            <option value="luma_key">亮底去白（白纸签名/印章）</option>
+          </select>
         </div>
-        <div class="field">
-          <label for="feather-range">边缘羽化：<strong id="feather-val">3</strong></label>
-          <input id="feather-range" type="range" min="0" max="10" value="3" />
+
+        <div class="sliders">
+          <div class="field">
+            <label for="tol-range">背景容差：<strong id="tol-val">42</strong></label>
+            <input id="tol-range" type="range" min="5" max="160" value="42" />
+          </div>
+          <div class="field">
+            <label for="feather-range">边缘羽化：<strong id="feather-val">3</strong></label>
+            <input id="feather-range" type="range" min="0" max="10" value="3" />
+          </div>
         </div>
       </div>
 

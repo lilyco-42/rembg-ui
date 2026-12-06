@@ -272,6 +272,27 @@ input[type="range"] {
   accent-color: var(--accent);
 }
 
+.model-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.model-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+#classic-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#classic-controls[hidden] {
+  display: none;
+}
+
 .status {
   margin: 0;
   min-height: 20px;

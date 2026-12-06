@@ -23,8 +23,20 @@ export const ProductOptsSchema = z
 export const RemoveBgReqSchema = z
   .object({
     image_base64: z.string().min(1),
+    model_id: z.string().nullable().optional(),
     cutout: CutoutOptsSchema,
     product: ProductOptsSchema,
+  })
+  .strict();
+
+export const ModelStatusSchema = z
+  .object({
+    id: z.string().min(1),
+    label: z.string().min(1),
+    size_label: z.string().min(1),
+    downloaded: z.boolean(),
+    loaded: z.boolean(),
+    size_bytes: z.number().int().nonnegative(),
   })
   .strict();
 

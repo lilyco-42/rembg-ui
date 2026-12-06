@@ -1,8 +1,13 @@
-//! Rembg Studio Android `cdylib` 入口与本地 OpenAPI/REST 业务路由。
+//! Rembg Studio Android `cdylib` 入口与本地 OpenAPI/REST 业务路由（含纯 Rust ONNX 推理）。
 
 pub mod codec;
+pub mod onnx;
+
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use lapk_runtime::{ApiRouter, StaticFile};
+use onnx::{ModelActionReq, ModelHub};
 
 pub const APP_NAME: &str = "Rembg Studio";
 
@@ -24,19 +29,46 @@ pub static ASSETS: &[StaticFile] = &[
     },
 ];
 
-pub fn build_router() -> ApiRouter {
+pub fn build_router(models_dir: PathBuf) -> ApiRouter {
+    let hub = Arc::new(ModelHub::new(models_dir));
+    let h_list = Arc::clone(&hub);
+    let h_dl = Arc::clone(&hub);
+    let h_del = Arc::clone(&hub);
+    let h_run = Arc::clone(&hub);
+
     ApiRouter::new()
         .get("/api/modes", || Ok(codec::catalog()))
+        .get("/api/models", move || Ok(h_list.list_models()))
+        .post("/api/models/download", move |req: ModelActionReq| {
+            h_dl.download_model(&req.model_id)
+        })
+        .post("/api/models/delete", move |req: ModelActionReq| {
+            h_del.delete_model(&req.model_id)?;
+            Ok(serde_json::json!({ "ok": true, "model_id": req.model_id }))
+        })
         .get("/api/sample", codec::generate_sample_png)
-        .post("/api/remove-bg", codec::handle_remove_bg)
+        .post("/api/remove-bg", move |req: codec::RemoveBgReq| {
+            codec::handle_remove_bg(req, &h_run)
+        })
 }
 
 #[cfg(target_os = "android")]
 #[no_mangle]
 pub extern "system" fn Java_org_lilyco_shell_WebViewActivity_nativeStart<'local>(
-    env: jni::JNIEnv<'local>,
+    mut env: jni::JNIEnv<'local>,
     _class: jni::objects::JClass<'local>,
     files_dir: jni::objects::JString<'local>,
 ) -> jni::sys::jstring {
-    lapk_runtime::android_native_start_with_router(env, files_dir, APP_NAME, ASSETS, build_router())
+    let dir_str: String = env
+        .get_string(&files_dir)
+        .map(|s| s.into())
+        .unwrap_or_else(|_| "/data/local/tmp".to_string());
+    let models_dir = PathBuf::from(&dir_str).join("models");
+    lapk_runtime::android_native_start_with_router(
+        env,
+        files_dir,
+        APP_NAME,
+        ASSETS,
+        build_router(models_dir),
+    )
 }

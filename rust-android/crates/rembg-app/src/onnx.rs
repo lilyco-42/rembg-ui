@@ -1,0 +1,383 @@
+use std::fs::{self, File};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
+
+use image::imageops::FilterType;
+use serde::{Deserialize, Serialize};
+use tract_onnx::prelude::*;
+
+type RunnableModel = std::sync::Arc<TypedRunnableModel>;
+
+#[derive(Debug, Clone, Copy)]
+pub struct ModelSpec {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub size_label: &'static str,
+    pub input_size: u32,
+    pub mean: [f32; 3],
+    pub std: [f32; 3],
+    pub url: &'static str,
+}
+
+const IMAGENET_MEAN: [f32; 3] = [0.485, 0.456, 0.406];
+const IMAGENET_STD: [f32; 3] = [0.229, 0.224, 0.225];
+const HALF_MEAN: [f32; 3] = [0.5, 0.5, 0.5];
+const UNIT_STD: [f32; 3] = [1.0, 1.0, 1.0];
+
+pub const BUILTIN_MODELS: &[ModelSpec] = &[
+    ModelSpec {
+        id: "u2netp",
+        label: "极速通用 AI (u2netp)",
+        size_label: "4.7 MB",
+        input_size: 320,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx",
+    },
+    ModelSpec {
+        id: "silueta",
+        label: "轻量高精度 (silueta)",
+        size_label: "43 MB",
+        input_size: 320,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/silueta.onnx",
+    },
+    ModelSpec {
+        id: "u2net",
+        label: "经典通用 (u2net)",
+        size_label: "176 MB",
+        input_size: 320,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2net.onnx",
+    },
+    ModelSpec {
+        id: "isnet-general-use",
+        label: "高清细节 (isnet)",
+        size_label: "176 MB",
+        input_size: 1024,
+        mean: HALF_MEAN,
+        std: UNIT_STD,
+        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+    },
+];
+
+/// 前端模型管理列表条目。
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelStatus {
+    pub id: String,
+    pub label: String,
+    pub size_label: String,
+    pub downloaded: bool,
+    pub loaded: bool,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelActionReq {
+    pub model_id: String,
+}
+
+struct CachedModel {
+    id: String,
+    input_size: u32,
+    plan: RunnableModel,
+}
+
+/// 纯 Rust ONNX 模型缓存与推理中心（基于 `tract-onnx`，零 C++ / 零 OpenSSL 依赖）。
+pub struct ModelHub {
+    models_dir: PathBuf,
+    cache: Mutex<Option<CachedModel>>,
+}
+
+impl ModelHub {
+    pub fn new(models_dir: PathBuf) -> Self {
+        let _ = fs::create_dir_all(&models_dir);
+        Self {
+            models_dir,
+            cache: Mutex::new(None),
+        }
+    }
+
+    pub fn list_models(&self) -> Vec<ModelStatus> {
+        let loaded_id = self
+            .cache
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|c| c.id.clone()));
+
+        let mut items: Vec<ModelStatus> = BUILTIN_MODELS
+            .iter()
+            .map(|spec| {
+                let path = self.resolve_model_path(spec.id);
+                let size_bytes = path
+                    .as_ref()
+                    .and_then(|p| fs::metadata(p).ok())
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                ModelStatus {
+                    id: spec.id.to_string(),
+                    label: spec.label.to_string(),
+                    size_label: spec.size_label.to_string(),
+                    downloaded: size_bytes > 0,
+                    loaded: loaded_id.as_deref() == Some(spec.id),
+                    size_bytes,
+                }
+            })
+            .collect();
+
+        if let Ok(entries) = fs::read_dir(&self.models_dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) != Some("onnx") {
+                    continue;
+                }
+                let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if items.iter().any(|m| m.id == stem) {
+                    continue;
+                }
+                let size_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                items.push(ModelStatus {
+                    id: stem.to_string(),
+                    label: format!("本地 ONNX ({stem})"),
+                    size_label: format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0)),
+                    downloaded: size_bytes > 0,
+                    loaded: loaded_id.as_deref() == Some(stem),
+                    size_bytes,
+                });
+            }
+        }
+        items
+    }
+
+    pub fn download_model(&self, model_id: &str) -> Result<ModelStatus, String> {
+        let spec = find_spec(model_id).ok_or_else(|| {
+            format!("未知内置模型: {model_id}，请将自定义 .onnx 放入 models 目录")
+        })?;
+        fs::create_dir_all(&self.models_dir).map_err(|e| format!("创建模型目录失败: {e}"))?;
+
+        let dest = self.models_dir.join(format!("{}.onnx", spec.id));
+        let tmp = self.models_dir.join(format!("{}.onnx.tmp", spec.id));
+
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(20))
+            .timeout_read(Duration::from_secs(300))
+            .build();
+
+        let resp = agent
+            .get(spec.url)
+            .call()
+            .map_err(|e| format!("下载模型失败（请检查网络）: {e}"))?;
+
+        let mut reader = resp.into_reader();
+        let mut file = File::create(&tmp).map_err(|e| format!("创建临时模型文件失败: {e}"))?;
+        let written =
+            io::copy(&mut reader, &mut file).map_err(|e| format!("写入模型文件失败: {e}"))?;
+        drop(file);
+
+        if written < 1024 {
+            let _ = fs::remove_file(&tmp);
+            return Err("下载到的模型文件异常偏小，已自动清理".into());
+        }
+        fs::rename(&tmp, &dest).map_err(|e| format!("保存模型文件失败: {e}"))?;
+
+        Ok(ModelStatus {
+            id: spec.id.to_string(),
+            label: spec.label.to_string(),
+            size_label: spec.size_label.to_string(),
+            downloaded: true,
+            loaded: false,
+            size_bytes: written,
+        })
+    }
+
+    pub fn delete_model(&self, model_id: &str) -> Result<(), String> {
+        validate_model_id(model_id)?;
+        let path = self.models_dir.join(format!("{model_id}.onnx"));
+        if path.exists() {
+            fs::remove_file(&path).map_err(|e| format!("删除模型失败: {e}"))?;
+        }
+        if let Ok(mut guard) = self.cache.lock() {
+            if guard.as_ref().is_some_and(|c| c.id == model_id) {
+                *guard = None;
+            }
+        }
+        Ok(())
+    }
+
+    /// 使用 ONNX 模型推理生成单通道前景 Alpha 掩码 `(width, height, Vec<u8>)`。
+    pub fn infer_mask(
+        &self,
+        model_id: &str,
+        rgba: &image::RgbaImage,
+    ) -> Result<(u32, u32, Vec<u8>), String> {
+        validate_model_id(model_id)?;
+        let spec = find_spec(model_id);
+        let input_size = spec.map(|s| s.input_size).unwrap_or(320);
+        let mean = spec.map(|s| s.mean).unwrap_or(IMAGENET_MEAN);
+        let std = spec.map(|s| s.std).unwrap_or(IMAGENET_STD);
+
+        let mut guard = self
+            .cache
+            .lock()
+            .map_err(|_| "模型缓存锁异常".to_string())?;
+
+        if guard.as_ref().map(|c| c.id.as_str()) != Some(model_id) {
+            *guard = None;
+            let path = self
+                .resolve_model_path(model_id)
+                .ok_or_else(|| format!("模型 {model_id} 尚未下载，请先点击「下载模型」"))?;
+            let plan = load_onnx_plan(&path, input_size)?;
+            *guard = Some(CachedModel {
+                id: model_id.to_string(),
+                input_size,
+                plan,
+            });
+        }
+
+        let cached = guard
+            .as_ref()
+            .ok_or_else(|| "模型加载状态异常".to_string())?;
+        let tensor = preprocess_rgba(rgba, cached.input_size, mean, std)?;
+        let outputs = cached
+            .plan
+            .run(tvec!(tensor.into()))
+            .map_err(|e| format!("ONNX 推理失败: {e}"))?;
+        let first = outputs
+            .first()
+            .ok_or_else(|| "ONNX 模型未返回输出张量".to_string())?;
+        extract_mask_u8(first, cached.input_size)
+    }
+
+    fn resolve_model_path(&self, model_id: &str) -> Option<PathBuf> {
+        let local = self.models_dir.join(format!("{model_id}.onnx"));
+        if local.is_file() {
+            return Some(local);
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            let desktop = PathBuf::from(home)
+                .join(".u2net")
+                .join(format!("{model_id}.onnx"));
+            if desktop.is_file() {
+                return Some(desktop);
+            }
+        }
+        None
+    }
+}
+
+fn find_spec(id: &str) -> Option<&'static ModelSpec> {
+    BUILTIN_MODELS.iter().find(|m| m.id == id)
+}
+
+fn validate_model_id(id: &str) -> Result<(), String> {
+    let valid = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !valid {
+        return Err("非法模型标识".into());
+    }
+    Ok(())
+}
+
+fn load_onnx_plan(path: &Path, size: u32) -> Result<RunnableModel, String> {
+    let s = size as usize;
+    tract_onnx::onnx()
+        .model_for_path(path)
+        .map_err(|e| format!("解析 ONNX 模型失败: {e}"))?
+        .with_input_fact(
+            0,
+            InferenceFact::dt_shape(f32::datum_type(), tvec!(1, 3, s, s)),
+        )
+        .map_err(|e| format!("设置 ONNX 输入维度失败: {e}"))?
+        .into_optimized()
+        .map_err(|e| format!("优化 ONNX 计算图失败: {e}"))?
+        .into_runnable()
+        .map_err(|e| format!("构建 ONNX 执行计划失败: {e}"))
+}
+
+fn preprocess_rgba(
+    rgba: &image::RgbaImage,
+    size: u32,
+    mean: [f32; 3],
+    std: [f32; 3],
+) -> Result<Tensor, String> {
+    let resized = image::imageops::resize(rgba, size, size, FilterType::Triangle);
+    let s = size as usize;
+    let plane = s * s;
+    let mut data = vec![0f32; 3 * plane];
+
+    for y in 0..s {
+        for x in 0..s {
+            let px = resized.get_pixel(x as u32, y as u32);
+            let idx = y * s + x;
+            data[idx] = (f32::from(px[0]) / 255.0 - mean[0]) / std[0];
+            data[plane + idx] = (f32::from(px[1]) / 255.0 - mean[1]) / std[1];
+            data[2 * plane + idx] = (f32::from(px[2]) / 255.0 - mean[2]) / std[2];
+        }
+    }
+    Tensor::from_shape(&[1, 3, s, s], &data).map_err(|e| format!("构建输入张量失败: {e}"))
+}
+
+fn extract_mask_u8(output: &TValue, fallback_side: u32) -> Result<(u32, u32, Vec<u8>), String> {
+    let view = output
+        .to_plain_array_view::<f32>()
+        .map_err(|e| format!("读取 ONNX 输出张量失败: {e}"))?;
+    let shape = view.shape();
+    let (h, w) = match shape.len() {
+        4 => (shape[2] as u32, shape[3] as u32),
+        3 => (shape[1] as u32, shape[2] as u32),
+        2 => (shape[0] as u32, shape[1] as u32),
+        _ => (fallback_side, fallback_side),
+    };
+    let count = (w as usize).saturating_mul(h as usize);
+    let slice: Vec<f32> = view.iter().copied().take(count).collect();
+    if slice.len() != count || count == 0 {
+        return Err("ONNX 输出掩码尺寸异常".into());
+    }
+
+    let mut min_v = f32::INFINITY;
+    let mut max_v = f32::NEG_INFINITY;
+    for &v in &slice {
+        if v.is_finite() {
+            min_v = min_v.min(v);
+            max_v = max_v.max(v);
+        }
+    }
+    let span = (max_v - min_v).max(1e-6);
+    let mask = slice
+        .into_iter()
+        .map(|v| {
+            let norm = if v.is_finite() {
+                ((v - min_v) / span).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (norm * 255.0) as u8
+        })
+        .collect();
+    Ok((w, h, mask))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn model_hub_lists_builtin_models_and_validates_id() {
+        let dir = std::env::temp_dir().join("rembg-test-models");
+        let hub = ModelHub::new(dir);
+        let list = hub.list_models();
+        assert!(list.iter().any(|m| m.id == "u2netp"));
+        assert!(validate_model_id("../etc").is_err());
+        assert!(validate_model_id("u2netp").is_ok());
+    }
+}

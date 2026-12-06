@@ -1,7 +1,7 @@
 use alloc::vec;
 
 use crate::cutout::apply_cutout;
-use crate::types::{CutoutOpts, CutoutStats, ProductOpts, RembgError, RgbaImage};
+use crate::types::{CutoutOpts, CutoutStats, GrayMask, ProductOpts, RembgError, RgbaImage};
 
 /// 端到端纯 Rust `no_std` 抠图 + 旋转 + 电商 1:1 构图 + 背景合成管线。
 pub fn process_rgba(
@@ -11,7 +11,25 @@ pub fn process_rgba(
 ) -> Result<(RgbaImage, CutoutStats), RembgError> {
     let bg_rgb = product.validate()?;
     apply_cutout(&mut img, cutout)?;
+    finalize_rgba(img, product, bg_rgb)
+}
 
+/// 将外部 AI/ONNX 模型输出的单通道掩码双线性采样回填到 RGBA 图像，再执行旋转/电商构图/背景合成。
+pub fn process_with_mask(
+    mut img: RgbaImage,
+    mask: &GrayMask<'_>,
+    product: &ProductOpts,
+) -> Result<(RgbaImage, CutoutStats), RembgError> {
+    let bg_rgb = product.validate()?;
+    apply_bilinear_mask(&mut img, mask);
+    finalize_rgba(img, product, bg_rgb)
+}
+
+fn finalize_rgba(
+    mut img: RgbaImage,
+    product: &ProductOpts,
+    bg_rgb: Option<[u8; 3]>,
+) -> Result<(RgbaImage, CutoutStats), RembgError> {
     if product.rotate_deg != 0 {
         img = rotate_rgba(&img, product.rotate_deg)?;
     }
@@ -35,6 +53,44 @@ pub fn process_rgba(
         fg_ratio_pct: stats.fg_ratio_pct,
     };
     Ok((img, final_stats))
+}
+
+fn apply_bilinear_mask(img: &mut RgbaImage, mask: &GrayMask<'_>) {
+    let dst_w = img.width as usize;
+    let dst_h = img.height as usize;
+    let src_w = mask.width as usize;
+    let src_h = mask.height as usize;
+    if dst_w == 0 || dst_h == 0 || src_w == 0 || src_h == 0 {
+        return;
+    }
+
+    for y in 0..dst_h {
+        let fy_num = y * src_h.saturating_sub(1);
+        let sy0 = fy_num / dst_h.saturating_sub(1).max(1);
+        let sy1 = (sy0 + 1).min(src_h - 1);
+        let ty = ((fy_num % dst_h.saturating_sub(1).max(1)) * 256) / dst_h.saturating_sub(1).max(1);
+
+        for x in 0..dst_w {
+            let fx_num = x * src_w.saturating_sub(1);
+            let sx0 = fx_num / dst_w.saturating_sub(1).max(1);
+            let sx1 = (sx0 + 1).min(src_w - 1);
+            let tx =
+                ((fx_num % dst_w.saturating_sub(1).max(1)) * 256) / dst_w.saturating_sub(1).max(1);
+
+            let m00 = usize::from(mask.data.get(sy0 * src_w + sx0).copied().unwrap_or(0));
+            let m10 = usize::from(mask.data.get(sy0 * src_w + sx1).copied().unwrap_or(0));
+            let m01 = usize::from(mask.data.get(sy1 * src_w + sx0).copied().unwrap_or(0));
+            let m11 = usize::from(mask.data.get(sy1 * src_w + sx1).copied().unwrap_or(0));
+
+            let top = m00 * (256 - tx) + m10 * tx;
+            let bot = m01 * (256 - tx) + m11 * tx;
+            let alpha = ((top * (256 - ty) + bot * ty) >> 16).min(255) as u8;
+
+            if let Some(a) = img.pixels.get_mut((y * dst_w + x) * 4 + 3) {
+                *a = ((u16::from(*a) * u16::from(alpha)) / 255) as u8;
+            }
+        }
+    }
 }
 
 fn compute_stats(img: &RgbaImage) -> CutoutStats {
@@ -237,5 +293,23 @@ mod tests {
             ..ProductOpts::default()
         };
         assert!(process_rgba(img, &CutoutOpts::default(), &bad).is_err());
+    }
+
+    #[test]
+    fn process_with_mask_upsamples_and_composes() {
+        let img = synthetic_product_image();
+        let mut mask_data = vec![0u8; 8 * 6];
+        for y in 1..5 {
+            for x in 2..6 {
+                mask_data[y * 8 + x] = 255;
+            }
+        }
+        let mask = GrayMask::new(8, 6, &mask_data).expect("mask");
+        let (out, stats) =
+            process_with_mask(img, &mask, &ProductOpts::default()).expect("mask compose");
+        assert_eq!(out.pixels[3], 0);
+        let center = (12 * 32 + 16) * 4;
+        assert_eq!(out.pixels[center + 3], 255);
+        assert!(stats.fg_pixels > 100);
     }
 }

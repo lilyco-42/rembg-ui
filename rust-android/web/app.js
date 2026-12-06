@@ -6,6 +6,8 @@
     bgHex: "transparent",
     rotateDeg: 0,
     busy: false,
+    models: [],
+    modelId: "builtin",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -19,6 +21,11 @@
   const btnSave = $("btn-save");
   const tabResult = $("tab-result");
   const tabOrig = $("tab-orig");
+  const modelSelect = $("model-select");
+  const btnDownload = $("btn-download");
+  const btnDeleteModel = $("btn-delete-model");
+  const modelHint = $("model-hint");
+  const classicControls = $("classic-controls");
   const modeSelect = $("mode-select");
   const tolRange = $("tol-range");
   const tolVal = $("tol-val");
@@ -33,6 +40,28 @@
     statusBar.textContent = msg;
   }
 
+  function currentModel() {
+    return state.models.find((m) => m.id === state.modelId) || null;
+  }
+
+  function renderModelControls() {
+    const m = currentModel();
+    const isBuiltin = !m;
+    classicControls.hidden = !isBuiltin;
+    btnDownload.hidden = isBuiltin || m.downloaded;
+    btnDeleteModel.hidden = isBuiltin || !m.downloaded;
+    btnDownload.disabled = state.busy;
+    btnDeleteModel.disabled = state.busy;
+    if (isBuiltin) {
+      modelHint.textContent = "纯 Rust no_std 内置算法，零下载、5ms 极速响应";
+    } else if (m.downloaded) {
+      const mb = (m.size_bytes / (1024 * 1024)).toFixed(1);
+      modelHint.textContent = `ONNX 模型已就绪 (${mb} MB)，离线可用 · tract-onnx 纯 Rust 推理`;
+    } else {
+      modelHint.textContent = `需先下载 ${m.size_label} 到手机本地缓存，下载后永久离线运行`;
+    }
+  }
+
   function renderPreview() {
     const src = state.view === "orig" ? state.origDataUrl : (state.resultDataUrl || state.origDataUrl);
     if (src) {
@@ -45,7 +74,8 @@
     }
     tabResult.classList.toggle("active", state.view === "result");
     tabOrig.classList.toggle("active", state.view === "orig");
-    btnRun.disabled = !state.origDataUrl || state.busy;
+    const m = currentModel();
+    btnRun.disabled = !state.origDataUrl || state.busy || (m && !m.downloaded);
     if (state.resultDataUrl) {
       btnSave.href = state.resultDataUrl;
       btnSave.setAttribute("aria-disabled", "false");
@@ -53,26 +83,112 @@
       btnSave.removeAttribute("href");
       btnSave.setAttribute("aria-disabled", "true");
     }
+    renderModelControls();
   }
 
   async function loadRuntimeInfo() {
     try {
       const res = await fetch("/api/info");
       const info = await res.json();
-      badge.textContent = `Rust 已连接 · ${info.platform} · ${info.arch} · no_std 核心`;
+      badge.textContent = `Rust 已连接 · ${info.platform} · ${info.arch} · ONNX + no_std`;
     } catch {
       badge.textContent = "本地 Rust 引擎未响应";
     }
   }
 
-  async function runCutout() {
-    if (!state.origDataUrl || state.busy) return;
+  async function loadModels() {
+    try {
+      const res = await fetch("/api/models");
+      const list = await res.json();
+      state.models = Array.isArray(list) ? list : [];
+      const prev = state.modelId;
+      modelSelect.innerHTML = `<option value="builtin">内置极速算法（no_std 零依赖 · 5ms）</option>`;
+      for (const m of state.models) {
+        const tag = m.downloaded ? "✓ 已下载" : `未下载 · ${m.size_label}`;
+        const opt = document.createElement("option");
+        opt.value = m.id;
+        opt.textContent = `${m.label} [${tag}]`;
+        modelSelect.appendChild(opt);
+      }
+      if (state.models.some((m) => m.id === prev)) {
+        state.modelId = prev;
+      } else {
+        const ready = state.models.find((m) => m.downloaded);
+        state.modelId = ready ? ready.id : "builtin";
+      }
+      modelSelect.value = state.modelId;
+      renderPreview();
+    } catch (err) {
+      setStatus(`读取 ONNX 模型列表失败：${err.message || err}`);
+    }
+  }
+
+  async function downloadCurrentModel() {
+    const m = currentModel();
+    if (!m || state.busy) return;
     state.busy = true;
     renderPreview();
-    setStatus("纯 Rust no_std 引擎抠图中…");
+    setStatus(`正在下载 ${m.id}.onnx (${m.size_label})，请保持网络畅通…`);
+    try {
+      const res = await fetch("/api/models/download", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model_id: m.id }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || `HTTP ${res.status}`);
+      }
+      await loadModels();
+      setStatus(`模型 ${m.id} 下载完成，正在使用 ONNX 引擎抠图…`);
+      state.busy = false;
+      await runCutout();
+    } catch (err) {
+      setStatus(`模型下载失败：${err.message || err}`);
+      state.busy = false;
+      renderPreview();
+    }
+  }
+
+  async function deleteCurrentModel() {
+    const m = currentModel();
+    if (!m || state.busy) return;
+    state.busy = true;
+    renderPreview();
+    try {
+      const res = await fetch("/api/models/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ model_id: m.id }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data.message || `HTTP ${res.status}`);
+      }
+      await loadModels();
+      setStatus(`已清理本地模型 ${m.id}.onnx`);
+    } catch (err) {
+      setStatus(`清理失败：${err.message || err}`);
+    } finally {
+      state.busy = false;
+      renderPreview();
+    }
+  }
+
+  async function runCutout() {
+    if (!state.origDataUrl || state.busy) return;
+    const m = currentModel();
+    if (m && !m.downloaded) {
+      setStatus(`请先点击「下载模型」获取 ${m.id}.onnx`);
+      return;
+    }
+    state.busy = true;
+    renderPreview();
+    setStatus(m ? `ONNX (${m.id}) 推理中，首次加载需几秒…` : "纯 Rust no_std 引擎抠图中…");
     try {
       const payload = {
         image_base64: state.origDataUrl,
+        model_id: state.modelId === "builtin" ? null : state.modelId,
         cutout: {
           mode: modeSelect.value,
           tolerance: Number(tolRange.value),
@@ -137,6 +253,16 @@
     reader.readAsDataURL(file);
   });
 
+  modelSelect.addEventListener("change", () => {
+    state.modelId = modelSelect.value;
+    renderPreview();
+    const m = currentModel();
+    if (!m || m.downloaded) {
+      runCutout();
+    }
+  });
+  btnDownload.addEventListener("click", downloadCurrentModel);
+  btnDeleteModel.addEventListener("click", deleteCurrentModel);
   btnSample.addEventListener("click", loadSampleAndRun);
   btnRun.addEventListener("click", runCutout);
   tabResult.addEventListener("click", () => { state.view = "result"; renderPreview(); });
@@ -165,5 +291,5 @@
   });
 
   loadRuntimeInfo();
-  loadSampleAndRun();
+  loadModels().then(loadSampleAndRun);
 })();

@@ -18,6 +18,8 @@ base64 = "0.22"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 lapk-runtime = "0.1.1"
 jni = "0.21"
+tract-onnx = "0.23"
+ureq = { version = "2", default-features = false, features = ["tls"] }
 rembg-core = { path = "crates/rembg-core" }
 
 [profile.release]
