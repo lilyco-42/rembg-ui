@@ -21,6 +21,7 @@
   const btnSample = $("btn-sample");
   const btnRun = $("btn-run");
   const btnSave = $("btn-save");
+  const btnPublishCard = $("btn-publish-card");
   const tabResult = $("tab-result");
   const tabOrig = $("tab-orig");
   const modelSelect = $("model-select");
@@ -137,9 +138,11 @@
     if (state.resultDataUrl) {
       btnSave.href = state.resultDataUrl;
       btnSave.setAttribute("aria-disabled", "false");
+      if (btnPublishCard) btnPublishCard.disabled = state.busy;
     } else {
       btnSave.removeAttribute("href");
       btnSave.setAttribute("aria-disabled", "true");
+      if (btnPublishCard) btnPublishCard.disabled = true;
     }
     renderModelControls();
   }
@@ -465,6 +468,41 @@
   });
   btnSample.addEventListener("click", loadSampleAndRun);
   btnRun.addEventListener("click", runCutout);
+  if (btnPublishCard) {
+    btnPublishCard.addEventListener("click", async () => {
+      if (!state.resultDataUrl || state.busy) return;
+      const title = window.prompt("作品卡标题（展示在月卡正反面）：", "我的 Rembg 离线抠图作品");
+      if (!title || !title.trim()) return;
+      const savedAuthor = localStorage.getItem("rembg_author_name") || "lilyco42";
+      const author = window.prompt("作者昵称：", savedAuthor) || savedAuthor;
+      localStorage.setItem("rembg_author_name", author.trim() || "lilyco42");
+      const galleryBase =
+        localStorage.getItem("rembg_gallery_url") || "https://cutout.lilyco42.top";
+      setStatus("正在发布作品卡到 Cutout Pass 社区…");
+      try {
+        const res = await fetch(`${galleryBase.replace(/\/$/, "")}/api/cards`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            title: title.trim(),
+            description: `由 Rembg Studio (${state.modelId}) 离线抠图生成`,
+            author_name: author.trim() || "lilyco42",
+            image_base64: state.resultDataUrl,
+            backdrop: "comic",
+            model_id: state.modelId === "builtin" ? "no_std" : state.modelId,
+            resolution: stageMeta.textContent.split("·")[0]?.trim() || "1024×1024",
+            elapsed_ms: 0,
+            tags: ["RembgStudio", state.modelId === "builtin" ? "极速去背" : state.modelId],
+          }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setStatus(`已成功发布到社区！访问 ${galleryBase} 查看你的 3D 翻转月卡`);
+      } catch {
+        setStatus(`社区接口尚未绑定域名，已为你打开预览站：${galleryBase}`);
+        window.open(galleryBase, "_blank", "noopener");
+      }
+    });
+  }
   tabResult.addEventListener("click", () => { state.view = "result"; renderPreview(); });
   tabOrig.addEventListener("click", () => { state.view = "orig"; renderPreview(); });
 
