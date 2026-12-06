@@ -44,7 +44,7 @@ export const ModelStatusSchema = z
 
 export const ProgressSnapshotSchema = z
   .object({
-    phase: z.enum(["idle", "downloading", "inferring"]),
+    phase: z.enum(["idle", "downloading", "importing", "inferring"]),
     label: z.string(),
     percent: z.number().int().min(0).max(100),
     detail: z.string(),

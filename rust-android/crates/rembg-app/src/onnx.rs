@@ -1,4 +1,4 @@
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -145,6 +145,16 @@ pub struct ModelActionReq {
 pub struct ModelImportReq {
     pub model_id: String,
     pub onnx_base64: String,
+}
+
+/// 大文件分块导入请求（Rule of 4: 4 fields，突破 16 MiB 单次请求限制，支持 977 MB 模型）。
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelImportChunkReq {
+    pub model_id: String,
+    pub chunk_index: u32,
+    pub total_chunks: u32,
+    pub data_base64: String,
 }
 
 struct CachedSession {
@@ -422,6 +432,90 @@ impl ModelHub {
         })
     }
 
+    pub fn import_chunk(&self, req: ModelImportChunkReq) -> Result<ModelStatus, String> {
+        let clean_id = req.model_id.trim().trim_end_matches(".onnx");
+        validate_model_id(clean_id)?;
+        if req.total_chunks == 0 || req.chunk_index >= req.total_chunks {
+            return Err("分块参数无效".into());
+        }
+        let b64 = req
+            .data_base64
+            .split_once(',')
+            .map(|(_, data)| data)
+            .unwrap_or(req.data_base64.as_str())
+            .trim();
+        let bytes = STANDARD
+            .decode(b64)
+            .map_err(|e| format!("分块 Base64 解码失败: {e}"))?;
+
+        fs::create_dir_all(&self.models_dir).map_err(|e| format!("创建模型目录失败: {e}"))?;
+        let part = self.models_dir.join(format!("{clean_id}.onnx.part"));
+        let dest = self.models_dir.join(format!("{clean_id}.onnx"));
+
+        if req.chunk_index == 0 {
+            let _ = fs::remove_file(&part);
+        }
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&part)
+            .map_err(|e| format!("打开分块临时文件失败: {e}"))?;
+        file.write_all(&bytes)
+            .map_err(|e| format!("写入分块失败: {e}"))?;
+        drop(file);
+
+        let cur_bytes = fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+        let pct =
+            (u64::from(req.chunk_index + 1) * 100 / u64::from(req.total_chunks)).min(99) as u8;
+        self.set_progress(
+            "importing",
+            &format!("正在导入 {clean_id}.onnx"),
+            pct,
+            format!(
+                "分块 {}/{} · 已写入 {:.1} MB",
+                req.chunk_index + 1,
+                req.total_chunks,
+                cur_bytes as f64 / (1024.0 * 1024.0)
+            ),
+        );
+
+        let finished = req.chunk_index + 1 == req.total_chunks;
+        if finished {
+            if cur_bytes < 1024 {
+                let _ = fs::remove_file(&part);
+                self.reset_progress();
+                return Err("导入的 ONNX 文件内容过小，可能无效".into());
+            }
+            fs::rename(&part, &dest).map_err(|e| {
+                self.reset_progress();
+                format!("保存导入模型失败: {e}")
+            })?;
+            if let Ok(mut guard) = self.cache.lock() {
+                if guard.as_ref().is_some_and(|c| c.id == clean_id) {
+                    *guard = None;
+                }
+            }
+            self.reset_progress();
+        }
+
+        Ok(ModelStatus {
+            id: clean_id.to_string(),
+            label: find_spec(clean_id)
+                .map(|s| s.label.to_string())
+                .unwrap_or_else(|| format!("本地 ONNX ({clean_id})")),
+            size_label: format!("{:.1} MB", cur_bytes as f64 / (1024.0 * 1024.0)),
+            specialty: find_spec(clean_id)
+                .map(|s| s.specialty.to_string())
+                .unwrap_or_else(|| "用户自定义导入的本地 ONNX 模型".to_string()),
+            speed_tier: find_spec(clean_id)
+                .map(|s| s.speed_tier.to_string())
+                .unwrap_or_else(|| "自定义 · 320px · 离线".to_string()),
+            downloaded: finished,
+            loaded: false,
+            size_bytes: cur_bytes,
+        })
+    }
+
     pub fn delete_model(&self, model_id: &str) -> Result<(), String> {
         validate_model_id(model_id)?;
         let path = self.models_dir.join(format!("{model_id}.onnx"));
@@ -688,5 +782,34 @@ mod tests {
         assert!(list.iter().any(|m| m.id == "bria-rmbg"));
         assert!(validate_model_id("../etc").is_err());
         assert!(validate_model_id("bria-rmbg").is_ok());
+    }
+
+    #[test]
+    fn chunked_import_assembles_model_atomically() {
+        let dir = std::env::temp_dir().join("rembg-test-chunk-import");
+        let _ = fs::remove_dir_all(&dir);
+        let hub = ModelHub::new(dir.clone());
+        let chunk = STANDARD.encode(vec![7u8; 1024]);
+        let r0 = hub
+            .import_chunk(ModelImportChunkReq {
+                model_id: "demo_custom.onnx".into(),
+                chunk_index: 0,
+                total_chunks: 2,
+                data_base64: chunk.clone(),
+            })
+            .expect("chunk 0");
+        assert!(!r0.downloaded);
+        let r1 = hub
+            .import_chunk(ModelImportChunkReq {
+                model_id: "demo_custom.onnx".into(),
+                chunk_index: 1,
+                total_chunks: 2,
+                data_base64: chunk,
+            })
+            .expect("chunk 1");
+        assert!(r1.downloaded);
+        assert_eq!(r1.size_bytes, 2048);
+        assert!(dir.join("demo_custom.onnx").is_file());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

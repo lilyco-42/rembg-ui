@@ -376,6 +376,32 @@ input[type="range"] {
   color: #fbbf24;
 }
 
+.quark-card {
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px dashed rgba(56, 189, 248, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.quark-card strong {
+  font-size: 13px;
+}
+
+.quark-actions {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.btn-xs {
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
 .status {
   margin: 0;
   min-height: 20px;
