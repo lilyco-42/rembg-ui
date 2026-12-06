@@ -19,7 +19,8 @@
 | `u2net_human_seg.onnx` | 168 MB | 人像自拍/证件照分割 | 6GB+ RAM |
 | `u2net.onnx` | 168 MB | 复杂背景经典通用 | 6GB+ RAM |
 | `isnet-general-use.onnx` | 171 MB | 1024 高清细节（饰品/商品） | 8GB+ RAM |
-| `bria-rmbg.onnx` | 977 MB | BRIA RMBG-2.0 旗舰发丝/半透明物体 | 12GB+ 旗舰机 |
+| `bria-rmbg-int8.onnx` | 349 MB | BRIA RMBG-2.0 量化版（手机推荐，防 OOM） | 6GB+ RAM |
+| `bria-rmbg.onnx` | 977 MB | BRIA RMBG-2.0 原版 FP32（峰值 >4.5GB，仅桌面/16GB 旗舰） | 16GB+ 旗舰机 |
 
 ## 本地构建与安装
 

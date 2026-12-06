@@ -89,15 +89,26 @@ pub const BUILTIN_MODELS: &[ModelSpec] = &[
         url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
     },
     ModelSpec {
-        id: "bria-rmbg",
-        label: "BRIA RMBG-2.0 (旗舰 · 1024)",
-        size_label: "977 MB",
-        specialty: "Swin 旗舰发丝/半透明物体抠图（非商用许可）",
-        speed_tier: "重度 · 1024px · 建议 12GB+ 旗舰机 Wi-Fi 下载",
+        id: "bria-rmbg-int8",
+        label: "BRIA RMBG-2.0 量化版 (手机推荐 · 1024)",
+        size_label: "349 MB",
+        specialty: "INT8 动态量化版旗舰发丝/半透明抠图，体积与内存降至 1/4（非商用许可）",
+        speed_tier: "高清 · 1024px · 6GB+ 手机可稳跑",
         input_size: 1024,
         mean: IMAGENET_MEAN,
         std: IMAGENET_STD,
-        url: "https://github.com/danielgatis/rembg/releases/download/v0.0.0/bria-rmbg-2.0.onnx",
+        url: "https://github.com/lilyco-42/rembg-ui/releases/download/android-lapk-v0.1.0/bria-rmbg-int8.onnx",
+    },
+    ModelSpec {
+        id: "bria-rmbg",
+        label: "BRIA RMBG-2.0 原版 (FP32 · 1024)",
+        size_label: "977 MB",
+        specialty: "未量化 FP32 旗舰版，峰值内存 >4.5 GB，仅建议 16GB 旗舰机或桌面端使用",
+        speed_tier: "极重 · 1024px · 手机优先选上方 INT8 量化版",
+        input_size: 1024,
+        mean: IMAGENET_MEAN,
+        std: IMAGENET_STD,
+        url: "https://github.com/lilyco-42/rembg-ui/releases/download/v0.0.0/bria-rmbg-2.0.onnx",
     },
 ];
 
@@ -563,20 +574,32 @@ impl ModelHub {
 
         if guard.as_ref().map(|c| c.id.as_str()) != Some(model_id) {
             *guard = None;
-            let path = self
-                .resolve_model_path(model_id)
-                .ok_or_else(|| format!("模型 {model_id} 尚未下载，请先点击「下载模型」"))?;
+            let path = self.resolve_model_path(model_id).ok_or_else(|| {
+                format!("模型 {model_id} 尚未下载，请先点击「下载模型」或「导入」")
+            })?;
+            let file_bytes = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+            check_memory_headroom(model_id, file_bytes)?;
+
+            let is_huge = file_bytes > 200 * 1024 * 1024;
+            let opt_level = if is_huge {
+                GraphOptimizationLevel::Disable
+            } else {
+                GraphOptimizationLevel::Level1
+            };
+            let threads = if is_huge { 2 } else { 4 };
             self.set_progress(
                 "inferring",
                 &title,
                 30,
-                format!("正在加载 {model_id}.onnx 权重到内存（首次稍慢）…"),
+                format!("正在低内存加载 {model_id}.onnx 权重（首次稍慢）…"),
             );
             let session = Session::builder()
                 .map_err(|e| format!("创建 ONNX Session 失败: {e}"))?
-                .with_optimization_level(GraphOptimizationLevel::Level1)
+                .with_optimization_level(opt_level)
                 .map_err(|e| format!("配置图优化等级失败: {e}"))?
-                .with_intra_threads(4)
+                .with_memory_pattern(!is_huge)
+                .map_err(|e| format!("配置内存模式失败: {e}"))?
+                .with_intra_threads(threads)
                 .map_err(|e| format!("配置线程数失败: {e}"))?
                 .commit_from_file(&path)
                 .map_err(|e| format!("加载 ONNX 模型失败: {e}"))?;
@@ -647,6 +670,34 @@ impl ModelHub {
         }
         None
     }
+}
+
+fn check_memory_headroom(model_id: &str, file_bytes: u64) -> Result<(), String> {
+    let model_mb = file_bytes as f64 / (1024.0 * 1024.0);
+    if model_mb < 150.0 {
+        return Ok(());
+    }
+    let Some(avail_mb) = read_available_mem_mb() else {
+        return Ok(());
+    };
+    let needed_mb = model_mb * 3.2 + 450.0;
+    if avail_mb < needed_mb {
+        return Err(format!(
+            "当前手机可用内存仅 {avail_mb:.0} MB，不足以安全加载 {model_id}（约需 {needed_mb:.0} MB），已自动拦截防闪退。请改用 bria-rmbg-int8 / silueta / u2netp。"
+        ));
+    }
+    Ok(())
+}
+
+fn read_available_mem_mb() -> Option<f64> {
+    let raw = fs::read_to_string("/proc/meminfo").ok()?;
+    for line in raw.lines() {
+        if let Some(rest) = line.strip_prefix("MemAvailable:") {
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
+            return Some(kb as f64 / 1024.0);
+        }
+    }
+    None
 }
 
 fn download_to_file<F>(
