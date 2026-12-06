@@ -1,0 +1,118 @@
+name: Multi-Platform Rust Release (Windows / Linux / Android)
+
+on:
+  push:
+    tags:
+      - "studio-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. studio-v0.2.0)"
+        required: true
+        default: "studio-v0.2.0"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Windows binary
+        working-directory: rust-android
+        run: cargo build --release --bin rembg-desktop
+      - name: Fetch official ONNX Runtime 1.22.0 Windows DLL & package ZIP
+        shell: pwsh
+        run: |
+          $ortUrl = "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-win-x64-1.22.0.zip"
+          Invoke-WebRequest -Uri $ortUrl -OutFile ort-win.zip
+          Expand-Archive -Path ort-win.zip -DestinationPath ort-win -Force
+          New-Item -ItemType Directory -Force -Path dist-win | Out-Null
+          Copy-Item rust-android/target/release/rembg-desktop.exe dist-win/rembg-studio.exe
+          Copy-Item ort-win/onnxruntime-win-x64-1.22.0/lib/onnxruntime.dll dist-win/onnxruntime.dll
+          Copy-Item rust-android/README.md dist-win/README.md
+          Compress-Archive -Path dist-win/* -DestinationPath rembg-studio-windows-x86_64.zip -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64
+          path: rembg-studio-windows-x86_64.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Linux binary
+        working-directory: rust-android
+        run: cargo build --release --bin rembg-desktop
+      - name: Fetch official ONNX Runtime 1.22.0 Linux .so & package tar.gz
+        run: |
+          curl -fSL "https://github.com/microsoft/onnxruntime/releases/download/v1.22.0/onnxruntime-linux-x64-1.22.0.tgz" -o ort-linux.tgz
+          tar -xzf ort-linux.tgz
+          mkdir -p dist-linux
+          cp rust-android/target/release/rembg-desktop dist-linux/rembg-studio
+          cp onnxruntime-linux-x64-1.22.0/lib/libonnxruntime.so.1.22.0 dist-linux/libonnxruntime.so
+          cp rust-android/README.md dist-linux/README.md
+          tar -czf rembg-studio-linux-x86_64.tar.gz -C dist-linux .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: rembg-studio-linux-x86_64.tar.gz
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Install lapk-cli (with jniLibs auto-pack support)
+        run: cargo install --git https://github.com/Lyco-team/lilyco-apk --branch main lapk-cli
+      - name: Fetch official ONNX Runtime 1.22.0 Android .so
+        run: |
+          mkdir -p rust-android/jniLibs/arm64-v8a rust-android/jniLibs/x86_64
+          curl -fSL "https://repo1.maven.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0/onnxruntime-android-1.22.0.aar" -o ort-android.aar
+          python3 -c 'import zipfile, pathlib; z=zipfile.ZipFile("ort-android.aar"); [pathlib.Path(f"rust-android/jniLibs/{a}/libonnxruntime.so").write_bytes(z.read(f"jni/{a}/libonnxruntime.so")) for a in ("arm64-v8a","x86_64")]'
+      - name: Build signed arm64-v8a & x86_64 APKs via lapk (zero JDK/Gradle)
+        working-directory: rust-android
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
+        run: |
+          lapk build --config lapk.toml --release --abi arm64-v8a
+          mv dist/rembg-studio.apk dist/rembg-studio-arm64.apk
+          lapk build --config lapk.toml --release --abi x86_64
+          mv dist/rembg-studio.apk dist/rembg-studio-x86_64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apks
+          path: |
+            rust-android/dist/rembg-studio-arm64.apk
+            rust-android/dist/rembg-studio-x86_64.apk
+
+  publish-release:
+    needs: [build-windows, build-linux, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Publish multi-platform GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" release-assets/* \
+            --title "Rembg Studio · Windows / Linux / Android 三端正式版 ($TAG)" \
+            --latest \
+            --notes "### 三端安装包（纯 Rust + Lilyco OpenUI + ONNX Runtime 1.22）
+          - **Windows**: \`rembg-studio-windows-x86_64.zip\`（解压双击 \`rembg-studio.exe\` 自动打开工作台）
+          - **Linux**: \`rembg-studio-linux-x86_64.tar.gz\`（解压运行 \`./rembg-studio\` 自动打开工作台）
+          - **Android 真机**: \`rembg-studio-arm64.apk\`（21 MB，零 JDK \`lapk\` V2/V3 签名）
+          - **Android 模拟器 / Waydroid**: \`rembg-studio-x86_64.apk\`
+
+          ### 离线模型包（夸克网盘 · 永久有效 · 免提取码）
+          - **全部 7 个 ONNX 模型合集**：https://pan.quark.cn/s/8569d7adef0f
+          - 内网环境先从夸克网盘下载 \`.onnx\`，在工作台点「导入 .onnx」即可 4 MiB 分块离线加载。"
