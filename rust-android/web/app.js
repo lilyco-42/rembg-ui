@@ -10,6 +10,10 @@
     modelId: "builtin",
     pollTimer: null,
     taskStartMs: 0,
+    deviceModel: "",
+    lastElapsedMs: 0,
+    lastResolution: "",
+    lastFgRatio: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -147,10 +151,23 @@
     renderModelControls();
   }
 
+  function detectDeviceModel(info) {
+    const ua = navigator.userAgent || "";
+    const androidMatch = ua.match(/Android\s+[^;)]*;\s*([^;)]+?)(?:\s+Build\/|[;)])/i);
+    const hw = androidMatch ? androidMatch[1].trim() : "";
+    const plat = (info && info.platform) || "desktop";
+    const arch = (info && info.arch) || "";
+    if (hw && hw.toLowerCase() !== "k") {
+      return `${hw} (${plat}${arch ? ` · ${arch}` : ""})`.slice(0, 80);
+    }
+    return (arch ? `${plat} · ${arch}` : plat).slice(0, 80);
+  }
+
   async function loadRuntimeInfo() {
     try {
       const res = await fetch("/api/info");
       const info = await res.json();
+      state.deviceModel = detectDeviceModel(info);
       badge.textContent = `Rust 已连接 · ${info.platform} · ${info.arch} · ONNX + no_std`;
     } catch {
       badge.textContent = "本地 Rust 引擎未响应";
@@ -291,6 +308,9 @@
       }
       state.resultDataUrl = data.image_base64;
       state.view = "result";
+      state.lastElapsedMs = Math.max(0, Math.min(600000, Math.round(Number(data.elapsed_ms) || 0)));
+      state.lastResolution = `${data.stats.width}×${data.stats.height}`;
+      state.lastFgRatio = Math.max(0, Math.min(100, Math.round(Number(data.stats.fg_ratio_pct) || 0)));
       stageMeta.textContent = `${data.stats.width}×${data.stats.height} · 主体 ${data.stats.fg_ratio_pct}% · ${data.elapsed_ms}ms`;
       setStatus(`完成：${data.engine}，耗时 ${data.elapsed_ms} ms`);
       await loadModels();
@@ -478,6 +498,22 @@
       localStorage.setItem("rembg_author_name", author.trim() || "lilyco42");
       const galleryBase =
         localStorage.getItem("rembg_gallery_url") || "https://cutout.lilyco42.top";
+      const isBuiltin = state.modelId === "builtin";
+      const modelId = isBuiltin ? "no_std" : state.modelId;
+      const deviceModel = state.deviceModel || "Rembg Studio";
+      const cutoutParams = {
+        mode: isBuiltin ? modeSelect.value : "onnx",
+        ...(isBuiltin
+          ? {
+              tolerance: Math.max(0, Math.min(200, Math.round(Number(tolRange.value) || 0))),
+              feather: Math.max(0, Math.min(16, Math.round(Number(featherRange.value) || 0))),
+            }
+          : {}),
+        bg_hex: state.bgHex || "transparent",
+        square: Boolean(chkSquare.checked),
+        rotate_deg: Math.max(0, Math.min(270, Math.round(state.rotateDeg || 0))),
+        ...(state.lastFgRatio !== null ? { fg_ratio_pct: state.lastFgRatio } : {}),
+      };
       setStatus("正在发布作品卡到 Cutout Pass 社区…");
       try {
         const res = await fetch(`${galleryBase.replace(/\/$/, "")}/api/cards`, {
@@ -485,14 +521,16 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             title: title.trim(),
-            description: `由 Rembg Studio (${state.modelId}) 离线抠图生成`,
+            description: `由 Rembg Studio (${modelId}) 在 ${deviceModel} 离线抠图生成`,
             author_name: author.trim() || "lilyco42",
             image_base64: state.resultDataUrl,
             backdrop: "comic",
-            model_id: state.modelId === "builtin" ? "no_std" : state.modelId,
-            resolution: stageMeta.textContent.split("·")[0]?.trim() || "1024×1024",
-            elapsed_ms: 0,
-            tags: ["RembgStudio", state.modelId === "builtin" ? "极速去背" : state.modelId],
+            model_id: modelId,
+            device_model: deviceModel,
+            resolution: state.lastResolution || stageMeta.textContent.split("·")[0]?.trim() || "1024×1024",
+            elapsed_ms: state.lastElapsedMs,
+            cutout_params: cutoutParams,
+            tags: ["RembgStudio", isBuiltin ? "极速去背" : state.modelId],
           }),
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
