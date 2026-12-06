@@ -103,6 +103,8 @@ html, body {
   min-height: 36px;
   border-radius: 8px;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .seg-btn.active {
@@ -164,6 +166,8 @@ html, body {
   cursor: pointer;
   color: var(--text);
   background: var(--surface-2);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .btn-primary {

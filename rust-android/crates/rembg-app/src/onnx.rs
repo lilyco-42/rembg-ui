@@ -4,11 +4,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use image::imageops::FilterType;
 use serde::{Deserialize, Serialize};
 use tract_onnx::prelude::*;
 
 type RunnableModel = std::sync::Arc<TypedRunnableModel>;
+
+const DOWNLOAD_MIRRORS: &[&str] = &["https://gh-proxy.com/", ""];
 
 #[derive(Debug, Clone, Copy)]
 pub struct ModelSpec {
@@ -80,6 +84,13 @@ pub struct ModelStatus {
 #[serde(deny_unknown_fields)]
 pub struct ModelActionReq {
     pub model_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelImportReq {
+    pub model_id: String,
+    pub onnx_base64: String,
 }
 
 struct CachedModel {
@@ -158,7 +169,7 @@ impl ModelHub {
 
     pub fn download_model(&self, model_id: &str) -> Result<ModelStatus, String> {
         let spec = find_spec(model_id).ok_or_else(|| {
-            format!("未知内置模型: {model_id}，请将自定义 .onnx 放入 models 目录")
+            format!("未知内置模型: {model_id}，请使用「导入」加载自定义 .onnx 模型")
         })?;
         fs::create_dir_all(&self.models_dir).map_err(|e| format!("创建模型目录失败: {e}"))?;
 
@@ -166,24 +177,31 @@ impl ModelHub {
         let tmp = self.models_dir.join(format!("{}.onnx.tmp", spec.id));
 
         let agent = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(20))
-            .timeout_read(Duration::from_secs(300))
+            .timeout_connect(Duration::from_secs(12))
+            .timeout_read(Duration::from_secs(180))
             .build();
 
-        let resp = agent
-            .get(spec.url)
-            .call()
-            .map_err(|e| format!("下载模型失败（请检查网络）: {e}"))?;
-
-        let mut reader = resp.into_reader();
-        let mut file = File::create(&tmp).map_err(|e| format!("创建临时模型文件失败: {e}"))?;
-        let written =
-            io::copy(&mut reader, &mut file).map_err(|e| format!("写入模型文件失败: {e}"))?;
-        drop(file);
-
-        if written < 1024 {
-            let _ = fs::remove_file(&tmp);
-            return Err("下载到的模型文件异常偏小，已自动清理".into());
+        let mut last_err = String::new();
+        let mut written = 0u64;
+        for prefix in DOWNLOAD_MIRRORS {
+            let url = format!("{prefix}{}", spec.url);
+            match download_to_file(&agent, &url, &tmp) {
+                Ok(n) if n >= 1024 => {
+                    written = n;
+                    break;
+                }
+                Ok(_) => {
+                    let _ = fs::remove_file(&tmp);
+                    last_err = "下载到的模型文件异常偏小".into();
+                }
+                Err(e) => {
+                    let _ = fs::remove_file(&tmp);
+                    last_err = e;
+                }
+            }
+        }
+        if written == 0 {
+            return Err(format!("所有镜像源均下载失败: {last_err}"));
         }
         fs::rename(&tmp, &dest).map_err(|e| format!("保存模型文件失败: {e}"))?;
 
@@ -194,6 +212,44 @@ impl ModelHub {
             downloaded: true,
             loaded: false,
             size_bytes: written,
+        })
+    }
+
+    pub fn import_model(&self, req: ModelImportReq) -> Result<ModelStatus, String> {
+        let clean_id = req.model_id.trim().trim_end_matches(".onnx");
+        validate_model_id(clean_id)?;
+        let b64 = req
+            .onnx_base64
+            .split_once(',')
+            .map(|(_, data)| data)
+            .unwrap_or(req.onnx_base64.as_str())
+            .trim();
+        let bytes = STANDARD
+            .decode(b64)
+            .map_err(|e| format!("ONNX Base64 解码失败: {e}"))?;
+        if bytes.len() < 1024 {
+            return Err("ONNX 文件内容过小，可能无效".into());
+        }
+        fs::create_dir_all(&self.models_dir).map_err(|e| format!("创建模型目录失败: {e}"))?;
+        let dest = self.models_dir.join(format!("{clean_id}.onnx"));
+        let tmp = self.models_dir.join(format!("{clean_id}.onnx.tmp"));
+        fs::write(&tmp, &bytes).map_err(|e| format!("写入模型失败: {e}"))?;
+        fs::rename(&tmp, &dest).map_err(|e| format!("保存模型失败: {e}"))?;
+        if let Ok(mut guard) = self.cache.lock() {
+            if guard.as_ref().is_some_and(|c| c.id == clean_id) {
+                *guard = None;
+            }
+        }
+        let size_bytes = bytes.len() as u64;
+        Ok(ModelStatus {
+            id: clean_id.to_string(),
+            label: find_spec(clean_id)
+                .map(|s| s.label.to_string())
+                .unwrap_or_else(|| format!("本地 ONNX ({clean_id})")),
+            size_label: format!("{:.1} MB", size_bytes as f64 / (1024.0 * 1024.0)),
+            downloaded: true,
+            loaded: false,
+            size_bytes,
         })
     }
 
@@ -270,6 +326,13 @@ impl ModelHub {
         }
         None
     }
+}
+
+fn download_to_file(agent: &ureq::Agent, url: &str, tmp: &Path) -> Result<u64, String> {
+    let resp = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+    let mut reader = resp.into_reader();
+    let mut file = File::create(tmp).map_err(|e| format!("创建临时模型文件失败: {e}"))?;
+    io::copy(&mut reader, &mut file).map_err(|e| format!("写入模型文件失败: {e}"))
 }
 
 fn find_spec(id: &str) -> Option<&'static ModelSpec> {
