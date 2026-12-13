@@ -1,0 +1,16 @@
+[app]
+package = "org.lilyco.rembg"
+label = "Rembg Studio"
+version_code = 1
+version_name = "0.1.0"
+
+[build]
+crate_dir = "crates/rembg-app"
+lib_name = "app"
+web_dir = "web"
+output = "dist/rembg-studio.apk"
+
+[android]
+min_sdk = 24
+target_sdk = 34
+abis = ["x86_64"]
