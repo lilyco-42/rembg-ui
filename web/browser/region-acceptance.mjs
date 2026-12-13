@@ -69,7 +69,9 @@ async function cutoutStats(current,region){
 }
 async function applySelection(current){
  await current.getByRole('button',{name:'在框内抠图',exact:true}).click();
- await current.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('局部抠图已应用')&&!document.querySelector('#files').disabled,{},{timeout:180000});
+ await current.waitForFunction(()=>!document.querySelector('#files').disabled,{},{timeout:185000});
+ const result=await current.locator('#status').textContent();
+ assert.match(result,/^局部抠图已应用/,`Region cutout did not complete successfully: ${result}`);
 }
 
 try{
