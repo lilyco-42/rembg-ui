@@ -1,0 +1,1 @@
+ONNX Runtime v1.22.0 (commit f217402897f40ebba457e2421bc0a4702771968e). These are the unmodified LICENSE and ThirdPartyNotices.txt from that upstream commit; update alongside the pinned onnxruntime-web dependency.

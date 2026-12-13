@@ -5,12 +5,9 @@ await mkdir(new URL('vendor/',out), {recursive:true});
 await mkdir(new URL('models/',out), {recursive:true});
 for (const name of ['index.html','app.mjs','worker.mjs','pixels.mjs','zip.mjs','delivery.mjs','project-store.mjs','presets.mjs','revisions.mjs','editor.mjs','region.mjs','region-editor.mjs','composition.mjs','image-limits.mjs','project-archive.mjs','manifest.webmanifest','icon.svg','sw.js']) await copyFile(new URL(name,import.meta.url),new URL(name,out));
 for (const name of ['ort.wasm.min.mjs','ort-wasm-simd-threaded.mjs','ort-wasm-simd-threaded.wasm']) await copyFile(new URL(`node_modules/onnxruntime-web/dist/${name}`,import.meta.url),new URL(`vendor/${name}`,out));
-const runtimeLicense=await fetch('https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/LICENSE');
-if(!runtimeLicense.ok) throw Error('Cannot fetch ONNX Runtime license');
-await writeFile(new URL('vendor/ONNX-Runtime-LICENSE',out),await runtimeLicense.text());
-const notices=await fetch('https://raw.githubusercontent.com/microsoft/onnxruntime/v1.22.0/ThirdPartyNotices.txt');
-if(!notices.ok) throw Error('Cannot fetch ONNX Runtime third-party notices');
-await writeFile(new URL('vendor/ThirdPartyNotices.txt',out),await notices.text());
+// Exact upstream v1.22.0 legal files, kept beside the locked npm version.
+await copyFile(new URL('licenses/onnxruntime-1.22.0/LICENSE',import.meta.url),new URL('vendor/ONNX-Runtime-LICENSE',out));
+await copyFile(new URL('licenses/onnxruntime-1.22.0/ThirdPartyNotices.txt',import.meta.url),new URL('vendor/ThirdPartyNotices.txt',out));
 const target = new URL('models/u2netp.onnx',out);
 const expected = '8e83ca70e441ab06c318d82300c84806';
 let bytes;
