@@ -19,8 +19,9 @@ export function isReviewed(item) {
 
 function isBlob(value) {
  return value !== null && typeof value === 'object' &&
-  Object.prototype.toString.call(value) === '[object Blob]' &&
-  typeof value.arrayBuffer === 'function' && typeof value.stream === 'function';
+  Number.isSafeInteger(value.size) && value.size >= 0 &&
+  typeof value.type === 'string' && typeof value.slice === 'function' &&
+  typeof value.arrayBuffer === 'function';
 }
 
 export function replaceOutput(item, output) {
