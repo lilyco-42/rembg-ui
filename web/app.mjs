@@ -159,7 +159,17 @@ function infer(bitmap,options={}){
   const id=++request;
   const fail=message=>{clearTimeout(timer);worker?.terminate();worker=null;reject(Error(message));};
   const timer=setTimeout(()=>fail('处理超过 3 分钟，请缩小图片或换设备重试'),180000);
-  worker.onmessage=({data})=>{if(data.id!==id)return;if(data.status){status.textContent=data.status;return;}clearTimeout(timer);data.error?reject(Error(data.error)):resolve({product:data.product,transparent:data.transparent});};
+  worker.onmessage=({data})=>{
+   if(data.id!==id)return;
+   if(data.status){status.textContent=data.status;return;}
+   if(data.download){
+    const {received,total}=data.download;
+    status.textContent=Number.isFinite(total)&&total>0?'正在下载模型… '+Math.floor(received/total*100)+'%':'正在下载模型… '+Math.round(received/1048576)+' MB';
+    return;
+   }
+   clearTimeout(timer);
+   data.error?reject(Error(data.error)):resolve({product:data.product,transparent:data.transparent});
+  };
   worker.onerror=()=>fail('WASM 加载失败，请检查网络或使用新版浏览器后重试');
   try{worker.postMessage({id,bitmap,size:batchSize,...options},[bitmap]);}catch(error){bitmap.close();fail(error.message);}
  });
