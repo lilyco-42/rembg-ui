@@ -25,7 +25,10 @@ function isBlob(value) {
 }
 
 export function replaceOutput(item, output) {
- if (!isBlob(output?.product) || !isBlob(output?.transparent)) throw new Error('新结果必须包含商品图和透明底稿');
+ if (!isBlob(output?.product) || !isBlob(output?.transparent)) {
+  const describe = value => value == null ? String(value) : `${Object.prototype.toString.call(value)} size=${value.size} type=${value.type} slice=${typeof value.slice} arrayBuffer=${typeof value.arrayBuffer}`;
+  throw new Error(`新结果无效：product=${describe(output?.product)}；transparent=${describe(output?.transparent)}`);
+ }
  const {imageRevision} = revisionState(item);
  if (imageRevision === Number.MAX_SAFE_INTEGER) throw new Error('图片修订号超出范围');
  Object.assign(item, {output: {product: output.product, transparent: output.transparent}, status: 'done',
