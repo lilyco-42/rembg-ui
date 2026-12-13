@@ -17,8 +17,14 @@ export function isReviewed(item) {
  catch { return false; }
 }
 
+function isBlob(value) {
+ return value !== null && typeof value === 'object' &&
+  Object.prototype.toString.call(value) === '[object Blob]' &&
+  typeof value.arrayBuffer === 'function' && typeof value.stream === 'function';
+}
+
 export function replaceOutput(item, output) {
- if (!(output?.product instanceof Blob) || !(output?.transparent instanceof Blob)) throw new Error('新结果必须包含商品图和透明底稿');
+ if (!isBlob(output?.product) || !isBlob(output?.transparent)) throw new Error('新结果必须包含商品图和透明底稿');
  const {imageRevision} = revisionState(item);
  if (imageRevision === Number.MAX_SAFE_INTEGER) throw new Error('图片修订号超出范围');
  Object.assign(item, {output: {product: output.product, transparent: output.transparent}, status: 'done',
