@@ -12,6 +12,18 @@
 
 > **发布状态**：正式安装包与 WebGPU 实验分支相互独立。WebGPU U2Netp 已在 AMD RDNA 3 上完成实机推理测试；BRIA 大模型的 WebGPU 执行仍在调试，不能将其标为已支持的正式功能。
 
+## Project Snapshot · 项目速览
+
+| Item | Details |
+|---|---|
+| One-line intro (EN) | Local AI background-removal, cutout, and product-image studio for desktop and Android, built with Python/FastAPI + ONNX Runtime and a browser UI. |
+| 一句话简介 | 面向桌面与 Android 的本地 AI 抠图、去背景和商品图工作台，基于 Python/FastAPI + ONNX Runtime，浏览器界面操作。 |
+| Public evidence (2026-12-25) | **12★ · 0 forks · 39 releases · 187 release assets · 1,757 total downloads** · 1 external issue |
+| Screenshots / Demo | Banner in `docs/banner.svg`; download installers from [Releases](https://github.com/lilyco-42/rembg-ui/releases) or try the [WebGPU benchmark chart](https://github.com/lilyco-42/rembg-ui/blob/feat/desktop-webgpu-inference-20261028/docs/benchmarks/cpu-vs-webgpu-rdna3.svg) and [Android Rust build guide](rust-android/README.md). |
+| Role / 我的职责 | Creator and primary maintainer (`lilyco-42`): FastAPI backend, browser frontend, model management, Nuitka/AppImage/Android packaging, documentation, and release automation (127 commits on the default branch; 23 merged PRs). |
+| External feedback | Issue from `NaughtDZ` (“Release版本无法运行”) was fixed and closed; 1 bot PR from `app/devin-ai-integration` merged. No external human contributors yet. |
+| Install / use | See [下载与安装](#下载与安装) and [源码运行](#源码运行) below. Note: model licenses (e.g. BRIA RMBG) are separate from the project code license. |
+
 ## 功能
 
 - **一键去背景**：导入 PNG、JPEG、WebP 图片，通过多种 ONNX 模型获得透明背景结果。
